@@ -9,5 +9,15 @@
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "RESEND_API_KEY": {
+        "description": "Resend API Key (re_...). Create one in Resend → API Keys."
+      },
+      "MAIL_FROM": {
+        "description": "Verified sender, e.g. VoiceCard <no-reply@your-domain.com>."
+      }
+    }
   }
 }

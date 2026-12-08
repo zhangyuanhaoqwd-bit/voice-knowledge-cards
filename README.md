@@ -274,7 +274,7 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 
 `worker/` 是独立的 Resend 邮件 API：
 
-1. 点击上面的 Deploy to Cloudflare，或按 [`worker/README.md`](worker/README.md) 手工粘贴；
+1. 点击上面的 Deploy to Cloudflare，或打开 [配置辅助页](https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/setup.html) 按步骤操作；
 2. 填写 `RESEND_API_KEY`、`MAIL_FROM`、`ALLOWED_ORIGIN`；
 3. 部署后把 Worker 地址写入 `public/config.js`：
 

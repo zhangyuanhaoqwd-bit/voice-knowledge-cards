@@ -12,6 +12,8 @@ const files = [
   'app.js',
   'local-card.js',
   'config.js',
+  'setup.html',
+  'setup.js',
   'favicon.svg',
   '404.html',
   'robots.txt',

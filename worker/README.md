@@ -19,6 +19,10 @@
 4. 部署完成后，在 Worker 详情页复制 `https://voice-card-mail.<你的子域>.workers.dev` 地址。
 5. 把该 Worker 地址发给我，我把公开页面的 `config.js` 指向它，并做真实收件验证。
 
+配置辅助页（部署后可在里面检测 Worker 是否已生效）：
+
+<https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/setup.html>
+
 > Cloudflare 可能会先把仓库克隆到你的 GitHub 账号；如果该 OAuth 流程不可用，直接使用下面的手工粘贴方式。
 
 ---
