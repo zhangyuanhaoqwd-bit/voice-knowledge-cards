@@ -4,11 +4,12 @@
 
 推荐路径：
 
-- **Vercel 免费 Hobby（不需要信用卡，推荐）**
+- **GitHub Pages 静态页面 + Cloudflare Worker 邮件 API（无需信用卡，推荐）**
+- Vercel 免费 Hobby（完整 Node 服务端；登录可能受限）
 - Render Blueprint（界面简单，但可能要求绑定支付方式）
 - Docker + 任意支持 HTTPS 的 VPS
 
-三种方式使用同一套业务代码；Vercel 使用 `api/` Serverless 适配器和 `vercel.json`。
+静态页面负责录音、转写和卡片；Cloudflare Worker 只负责调用 Resend 发信。
 
 ---
 
@@ -34,11 +35,36 @@ npm run build:pages
 # 提交 docs/ 到 main 分支后，GitHub Pages 自动重新发布
 ```
 
-限制：静态版没有服务端 AI 和 Resend 直达发送。若需要“点击后服务器直接发信”，继续看下面的 Vercel / 服务器部署。
+限制：静态版没有服务端 AI 和 Resend 直达发送。若需要“点击后服务器直接发信”，继续看下面的 Cloudflare Worker / Vercel 部署。
 
 ---
 
-## 0.1 部署前准备
+## 0.1 Cloudflare Worker + Resend 直达发信（无需信用卡）
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/tree/main/worker)
+
+详细步骤见 [`worker/README.md`](worker/README.md)。最短流程：
+
+1. 点击 Deploy to Cloudflare，用 Cloudflare 免费账号登录；
+2. 填写 Worker secrets：
+   - `RESEND_API_KEY`
+   - `MAIL_FROM`（Resend 已验证域名下的发件地址）
+   - `ALLOWED_ORIGIN=https://zhangyuanhaoqwd-bit.github.io`
+3. 部署后，打开 `https://voice-card-mail.<子域>.workers.dev/api/config`，确认 `mailConfigured:true`；
+4. 把 Worker 地址写入 `public/config.js`：
+
+```js
+window.VOICE_CARD_API_BASE = 'https://voice-card-mail.<子域>.workers.dev';
+window.VOICE_CARD_LOCAL_CARD_ONLY = true;
+```
+
+5. `npm run build:pages`，提交 `docs/` 后刷新公开页面。
+
+之后点击发送会由 Worker 调用 Resend，邮件正文含卡片，附件为 Markdown，不再打开本机邮件客户端。
+
+---
+
+## 0.2 部署前准备
 
 你需要准备：
 

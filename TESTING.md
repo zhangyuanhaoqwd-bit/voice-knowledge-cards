@@ -23,8 +23,8 @@ node --test
 本仓库当前测试结果：
 
 ```text
-tests 48
-pass 48
+tests 51
+pass 51
 fail 0
 ```
 
@@ -47,6 +47,7 @@ fail 0
 | `test/ui-contract.test.js` | HTML 中所有 JS 引用 ID、必需文案与状态、无 localStorage/sessionStorage/IndexedDB、无内联脚本/样式、无第三方静态资源、响应式 CSS、脚本可解析 |
 | `test/vercel.test.js` | Vercel 四个 Serverless 入口可调用、`vercel.json` 函数时长与静态安全头 |
 | `test/local-card.test.js` | GitHub Pages 静态版浏览器本地卡片生成、Markdown、文件名与 HTML 转义 |
+| `test/worker.test.js` | Cloudflare Worker 配置、CORS、收件邮箱校验、Resend 请求与服务端 Markdown 附件 |
 
 ### 安全断言
 

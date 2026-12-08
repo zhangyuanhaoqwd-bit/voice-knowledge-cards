@@ -98,7 +98,7 @@ function securityHeaders(env) {
     if (String(env.NODE_ENV || '').toLowerCase() === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
-    res.setHeader('X-Robots-Tag', 'index, follow');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     return next();
   };
 }

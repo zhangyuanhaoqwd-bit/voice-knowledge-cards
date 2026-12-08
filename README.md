@@ -59,6 +59,7 @@
 - 邮件内容只在用户点击发送时提交给本应用后端，并由配置的邮件服务投递。
 - 浏览器不使用 `localStorage`、`sessionStorage` 或 `IndexedDB`，刷新即清空。
 - **GitHub Pages 静态模式**不发送转写、不调用后端，卡片在浏览器用 `public/local-card.js` 本地生成。
+- 页面设置 `noindex, nofollow` 并禁用 robots 抓取，避免公开链接被搜索引擎收录；链接仍可被任何拿到网址的人访问。
 
 ## 项目结构
 
@@ -75,9 +76,10 @@ voice-knowledge-cards/
 │  ├─ ai.js               # OpenAI 兼容 AI 调用与本地降级
 │  └─ email.js            # Resend / SMTP、邮箱校验
 ├─ api/                   # Vercel Serverless 入口（card/config/send-email/health）
+├─ worker/                # Cloudflare Worker + Resend 直达邮件 API
 ├─ docs/                  # GitHub Pages 静态构建产物（已上线）
 ├─ public/local-card.js   # 无后端时的浏览器本地卡片/摘要生成器
-├─ test/                  # Node 内置测试（48 项）
+├─ test/                  # Node 内置测试（51 项）
 ├─ tools/capture.js       # 可选的 Chrome DevTools 视觉/交互验证脚本
 ├─ tools/static-check.js  # GitHub Pages 静态模式浏览器验证
 ├─ server.js              # Express 服务与安全中间件
@@ -249,7 +251,7 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 
 ## 测试与部署
 
-- 自动化测试：`npm test`（本仓库 48 项测试全部通过）。
+- 自动化测试：`npm test`（本仓库 51 项测试全部通过）。
 - 详细测试清单、浏览器兼容性验证与已知限制见 [TESTING.md](TESTING.md)。
 - GitHub Pages / Vercel / Render / Docker / VPS 部署与故障排查见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
@@ -266,16 +268,28 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 - 点击发送后下载 `knowledge-card-*.md`，并打开本机邮件客户端；邮件正文包含卡片摘要与转录节选，手动附加下载的 `.md` 即可真实发送。
 - 静态版没有 AI 与服务器直发，因此卡片标注“本地抽取整理”。
 
-### 可选：服务端直达发信（Resend）
+### 可选：Cloudflare Worker 直达发信（推荐，无需信用卡）
 
-完整服务端版本已保留。若你有 Vercel 账号（免费 Hobby，无需信用卡）或自己的服务器，可按下面步骤启用“点击后由服务器直接发信”：
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/tree/main/worker)
 
-1. 打开 <https://vercel.com/new/clone?repository-url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards>；
-2. 用 GitHub 登录并导入仓库；
-3. 环境变量填写 `MAIL_PROVIDER=resend`、`MAIL_FROM`、`RESEND_API_KEY`，以及 `TRUST_PROXY=true`、`NODE_ENV=production`；
-4. Deploy，获得 `https://<project>.vercel.app`。
+`worker/` 是独立的 Resend 邮件 API：
 
-`api/` 目录已经适配 Vercel Serverless，`vercel.json` 会限制函数最长 60 秒并为静态资源加上 CSP 等安全头。Render 方式同样可用，但可能要求绑定银行卡。
+1. 点击上面的 Deploy to Cloudflare，或按 [`worker/README.md`](worker/README.md) 手工粘贴；
+2. 填写 `RESEND_API_KEY`、`MAIL_FROM`、`ALLOWED_ORIGIN`；
+3. 部署后把 Worker 地址写入 `public/config.js`：
+
+```js
+window.VOICE_CARD_API_BASE = 'https://voice-card-mail.<你的子域>.workers.dev';
+window.VOICE_CARD_LOCAL_CARD_ONLY = true;
+```
+
+4. 运行 `npm run build:pages` 并发布 `docs/`。
+
+之后公开页面仍由 GitHub Pages 提供，但点击发送会调用 Worker，由 Resend 直接投递，不再依赖本机邮件客户端。
+
+### 可选：Vercel 完整服务端
+
+完整 Node 服务端也保留在 `server.js` / `api/` 中。有 Vercel 账号时可导入仓库，配置 `MAIL_PROVIDER=resend`、`MAIL_FROM`、`RESEND_API_KEY`、`TRUST_PROXY=true`、`NODE_ENV=production`。Render 方式同样可用，但可能要求绑定银行卡。
 
 ## 许可
 

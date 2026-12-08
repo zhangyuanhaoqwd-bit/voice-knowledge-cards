@@ -6,8 +6,13 @@
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
+  const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const EMAIL_PATTERN =
     /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
+
+  function apiUrl(path) {
+    return API_BASE ? `${API_BASE}${path}` : path;
+  }
 
   const STATUS = {
     idle: {
@@ -101,6 +106,7 @@
     mailConfigured: null,
     aiConfigured: null,
     staticMode: false,
+    localCardOnly: Boolean(window.VOICE_CARD_LOCAL_CARD_ONLY),
     mailDraft: null,
     toastTimer: null,
     requestController: null,
@@ -377,7 +383,7 @@
 
   async function loadConfig() {
     try {
-      const response = await fetch('/api/config', {
+      const response = await fetch(apiUrl('/api/config'), {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
       });
@@ -393,6 +399,8 @@
       state.configLoaded = true;
       state.mailConfigured = Boolean(data.mailConfigured);
       state.aiConfigured = Boolean(data.aiConfigured);
+      state.localCardOnly = Boolean(data.localCardOnly) || state.localCardOnly;
+      state.staticMode = false;
       if (el.mailConfigNote) {
         if (!state.mailConfigured) {
           el.mailConfigNote.textContent =
@@ -957,12 +965,15 @@
     }
     updateButtons();
 
-    if (state.staticMode) {
+    if (state.staticMode || state.localCardOnly) {
       const local = buildLocalFallback(transcript, recordedAt, mode);
       if (local) {
         state.isGenerating = false;
         commitGeneratedCard(local.card, local.markdown, {
-          notice: '静态公开版：卡片已在浏览器本地生成，不会上传转写。发送时会打开你的邮件客户端。',
+          notice:
+            state.mailConfigured === true
+              ? '卡片已在浏览器本地生成，转写不会上传；发送时由云端邮件服务直接投递。'
+              : '静态公开版：卡片已在浏览器本地生成，不会上传转写。发送时会打开你的邮件客户端。',
           automatic,
         });
         updateButtons();
@@ -976,7 +987,7 @@
     const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
     try {
-      const response = await fetch('/api/card', {
+      const response = await fetch(apiUrl('/api/card'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
@@ -1007,13 +1018,21 @@
     } catch (error) {
       const local = buildLocalFallback(transcript, recordedAt, mode);
       if (local) {
-        activateStaticMode(
-          '服务端卡片接口不可用，已自动切换为浏览器本地整理。发送时会打开你的邮件客户端并下载 Markdown 附件。',
-        );
-        commitGeneratedCard(local.card, local.markdown, {
-          notice: '服务端暂不可用，卡片已在浏览器本地生成。发送时会打开你的邮件客户端。',
-          automatic,
-        });
+        if (state.mailConfigured === true) {
+          state.localCardOnly = true;
+          commitGeneratedCard(local.card, local.markdown, {
+            notice: '卡片接口不可用，已切换为浏览器本地整理；邮件仍由云端服务直接投递。',
+            automatic,
+          });
+        } else {
+          activateStaticMode(
+            '服务端卡片接口不可用，已自动切换为浏览器本地整理。发送时会打开你的邮件客户端并下载 Markdown 附件。',
+          );
+          commitGeneratedCard(local.card, local.markdown, {
+            notice: '服务端暂不可用，卡片已在浏览器本地生成。发送时会打开你的邮件客户端。',
+            automatic,
+          });
+        }
         showToast('已切换为浏览器本地整理。', { duration: 4200 });
       } else {
         const message =
@@ -1233,7 +1252,7 @@
     const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
     try {
-      const response = await fetch('/api/send-email', {
+      const response = await fetch(apiUrl('/api/send-email'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ to: email, card: state.card }),

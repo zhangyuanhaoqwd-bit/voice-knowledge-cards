@@ -1,0 +1,7 @@
+name = "voice-card-mail"
+main = "src/index.js"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGIN = "https://zhangyuanhaoqwd-bit.github.io"

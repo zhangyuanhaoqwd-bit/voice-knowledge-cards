@@ -6,7 +6,16 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const source = path.join(root, 'public');
 const target = path.join(root, 'docs');
-const files = ['index.html', 'styles.css', 'app.js', 'local-card.js', 'favicon.svg', '404.html'];
+const files = [
+  'index.html',
+  'styles.css',
+  'app.js',
+  'local-card.js',
+  'config.js',
+  'favicon.svg',
+  '404.html',
+  'robots.txt',
+];
 
 fs.rmSync(target, { recursive: true, force: true });
 fs.mkdirSync(target, { recursive: true });

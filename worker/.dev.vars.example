@@ -1,0 +1,8 @@
+# Cloudflare Worker secrets.
+# During a Deploy to Cloudflare flow, these are prompted on the setup page.
+# Never commit real values.
+RESEND_API_KEY=
+MAIL_FROM="VoiceCard <no-reply@your-verified-domain.com>"
+# Optional:
+MAIL_REPLY_TO=
+ALLOWED_ORIGIN=https://zhangyuanhaoqwd-bit.github.io
