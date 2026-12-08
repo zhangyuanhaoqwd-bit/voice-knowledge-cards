@@ -1,0 +1,107 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+const notFound = fs.readFileSync(path.join(root, 'public', '404.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'public', 'styles.css'), 'utf8');
+const app = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+
+test('the HTML contains all element ids referenced by the application', () => {
+  const idBlock = app.match(/const ids = \[([\s\S]*?)\];/);
+  assert.ok(idBlock, 'id list should exist');
+  const ids = Array.from(idBlock[1].matchAll(/'([^']+)'/g), (match) => match[1]);
+  assert.ok(ids.length > 30, 'expected a substantial id contract');
+  for (const id of ids) {
+    assert.match(html, new RegExp(`id="${id}"`), `missing #${id}`);
+  }
+});
+
+test('the page exposes the required recording, card, and email flows', () => {
+  assert.match(html, /<title>录音转知识卡片工具/);
+  assert.match(html, /开始录制/);
+  assert.match(html, /结束录制/);
+  assert.match(html, /生成知识卡片/);
+  assert.match(html, /发送到邮箱/);
+  assert.match(html, /type="email"/);
+  assert.match(html, /novalidate/);
+  assert.match(html, /原始转录/);
+  assert.match(html, /摘要要点/);
+  assert.match(html, /录制时间/);
+  assert.match(html, /复制 Markdown/);
+  assert.match(html, /下载 \.md/);
+  assert.match(html, /name="viewport"/);
+});
+
+test('all required status labels are present and announced accessibly', () => {
+  for (const label of [
+    '等待录制',
+    '录制中',
+    '转写中',
+    '生成卡片',
+    '发送邮件',
+    '成功',
+    '失败',
+  ]) {
+    assert.ok(app.includes(label), `missing status ${label}`);
+  }
+  assert.match(html, /aria-live="polite"/);
+  assert.match(html, /role="alert"/);
+});
+
+test('the front end has no persistent browser storage or silent media capture', () => {
+  assert.equal(/\blocalStorage\b/.test(app), false);
+  assert.equal(/\bsessionStorage\b/.test(app), false);
+  assert.equal(/\bindexedDB\b/.test(app), false);
+  assert.equal(/\bdocument\.cookie\b/.test(app), false);
+  assert.equal(/\bMediaRecorder\b/.test(app), false);
+  assert.equal(/\bautoplay\b/.test(html), false);
+  assert.match(app, /getUserMedia/);
+  assert.match(app, /track\.stop\(\)/);
+  assert.match(app, /visibilitychange/);
+  assert.match(app, /pagehide/);
+});
+
+test('user data is rendered with textContent rather than HTML injection', () => {
+  assert.equal(/\.innerHTML\s*=/.test(app), false);
+  assert.equal(/insertAdjacentHTML/.test(app), false);
+  assert.equal(/outerHTML\s*=/.test(app), false);
+  assert.match(app, /textContent/);
+});
+
+test('the public shell uses no inline scripts, inline styles, or third-party assets', () => {
+  assert.equal(/<script(?![^>]*\bsrc=)/i.test(html), false);
+  assert.equal(/<style[\s>]/i.test(html), false);
+  assert.equal(/<style[\s>]/i.test(notFound), false);
+  assert.equal(/\sstyle="/i.test(html), false);
+  assert.equal(/\son\w+=/i.test(html), false);
+  assert.equal(/https?:\/\/(?!www\.w3\.org)/i.test(html), false);
+  assert.match(html, /src="local-card\.js"/);
+  assert.match(html, /src="app\.js"/);
+  assert.match(html, /href="styles\.css"/);
+});
+
+test('the stylesheet includes a mobile layout and reduced-motion support', () => {
+  assert.match(css, /@media \(max-width: 760px\)/);
+  assert.match(css, /@media \(max-width: 430px\)/);
+  assert.match(css, /prefers-reduced-motion/);
+  assert.match(css, /\.clipboard-helper/);
+});
+
+test('the browser script parses as JavaScript', () => {
+  assert.doesNotThrow(() => new Function(app));
+});
+
+test('the privacy and compatibility limitations are stated on the page', () => {
+  assert.match(html, /不会后台录音/);
+  assert.match(html, /不使用 localStorage/);
+  assert.match(html, /音频不由本站保存/);
+  assert.match(html, /环境噪音/);
+  assert.match(html, /Chrome \/ Edge \/ Safari/);
+  assert.match(html, /HTTPS/);
+  assert.match(html, /AI 与邮件/);
+});

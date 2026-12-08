@@ -1,0 +1,282 @@
+# 录音转知识卡片工具
+
+**当前公开链接（无需登录，手机/电脑通用）：**
+
+### <https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/>
+
+> 这是 **GitHub Pages 静态公开版**：录音、转写、卡片和 Markdown 全部在浏览器内完成；点击发送会下载 Markdown 附件并打开用户自己的邮件客户端，收件人可真实收到邮件正文。完整服务端版本（Resend 直达发送）仍保留在 `server.js` / `api/` 中。
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards) [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards)
+
+一个**公开访问、无需登录**的单页 Web 应用：点击录制 → 浏览器实时转写 → 整理为结构化知识卡片 → 发送到邮箱，并附带可直接归档到笔记知识库的 Markdown 文件。
+
+> 公开仓库：<https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards>
+>
+> 没有信用卡可用 **Vercel 免费 Hobby 方案**（`api/` 已适配 Serverless）；Render 可能要求绑定支付方式。
+>
+> 服务端版本部署时填写 `MAIL_FROM` 和 `RESEND_API_KEY` 即可启用 Resend 直达发信。
+
+前端是原生 HTML + CSS + JavaScript，后端是一个轻量的 Node.js / Express 转发服务。没有数据库，不保存音频，不在浏览器做持久化存储。
+
+## 功能
+
+- **开始 / 结束录制**：只在用户点击后申请麦克风；页面切到后台、关闭标签页或超过 15 分钟会自动结束。
+- **浏览器实时转写**：优先使用 Web Speech API（`SpeechRecognition` / `webkitSpeechRecognition`）。
+- **结构化知识卡片**：标题、摘要要点、原始转录、录制时间、时区、时长、标签。
+- **AI 整理**：后端支持任意 OpenAI Chat Completions 兼容服务（默认示例为 DeepSeek）；未配置或调用失败时自动降级为本地抽取式整理。
+- **标准 Markdown**：带 YAML front matter，可直接保存为 `.md` 到 Obsidian、Logseq、Notion 导入目录等知识库。
+- **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP，点击后直接投递；GitHub Pages 静态模式会下载 Markdown 附件并打开用户本机邮件客户端，正文已包含卡片内容。
+- **双运行模式**：`server.js` 完整后端；`docs/` 为无需服务器的 GitHub Pages 静态版，自动降级为浏览器本地卡片。
+- **异常分支**：麦克风拒绝、无转写内容、邮箱格式错误、邮件服务未配置、发送失败都有中文提示。
+- **响应式与可访问性**：桌面双栏 / 移动端单栏，键盘焦点、`aria-live` 状态播报、减少动态效果偏好。
+
+## 处理流程
+
+```text
+浏览器                                         Node.js 后端
+┌───────────────────────────────┐
+│ 点击开始                       │
+│  ├─ getUserMedia 获取麦克风    │
+│  ├─ Web Speech API 实时转写    │
+│  └─ 音量可视化（不保存音频）   │
+│                               │
+│ 点击结束 / 自动结束            │
+│  └─ POST /api/card ───────────┼──> 校验转写
+│                               │      ├─ 有 AI Key：调用 AI 整理
+│                               │      └─ 无/失败：本地抽取式整理
+│  <── card + markdown ─────────┤
+│                               │
+│ 输入邮箱 → 点击发送            │
+│  └─ POST /api/send-email ─────┼──> 校验邮箱与卡片
+│                               │      └─ Resend / SMTP
+│  <── 成功 / 友好错误 ─────────┤
+└───────────────────────────────┘
+```
+
+- 没有数据库、文件上传或后台任务。
+- 音频不会发送到本应用后端。
+- 转写文本只在用户结束录制后（自动）生成卡片时发送到本应用后端；若配置了 AI，后端再转发给所配置的模型服务。
+- 邮件内容只在用户点击发送时提交给本应用后端，并由配置的邮件服务投递。
+- 浏览器不使用 `localStorage`、`sessionStorage` 或 `IndexedDB`，刷新即清空。
+- **GitHub Pages 静态模式**不发送转写、不调用后端，卡片在浏览器用 `public/local-card.js` 本地生成。
+
+## 项目结构
+
+```text
+voice-knowledge-cards/
+├─ public/
+│  ├─ index.html          # 单页界面
+│  ├─ styles.css          # 响应式视觉系统
+│  ├─ app.js              # 录音、转写、卡片、邮件交互
+│  ├─ favicon.svg
+│  └─ 404.html
+├─ lib/
+│  ├─ card.js             # 卡片归一化、Markdown、邮件 HTML
+│  ├─ ai.js               # OpenAI 兼容 AI 调用与本地降级
+│  └─ email.js            # Resend / SMTP、邮箱校验
+├─ api/                   # Vercel Serverless 入口（card/config/send-email/health）
+├─ docs/                  # GitHub Pages 静态构建产物（已上线）
+├─ public/local-card.js   # 无后端时的浏览器本地卡片/摘要生成器
+├─ test/                  # Node 内置测试（48 项）
+├─ tools/capture.js       # 可选的 Chrome DevTools 视觉/交互验证脚本
+├─ tools/static-check.js  # GitHub Pages 静态模式浏览器验证
+├─ server.js              # Express 服务与安全中间件
+├─ vercel.json            # Vercel 函数时长与静态安全头
+├─ .env.example
+├─ Dockerfile
+├─ render.yaml            # Render Blueprint
+├─ DEPLOYMENT.md
+├─ TESTING.md
+└─ package.json
+```
+
+## 本地运行
+
+要求：Node.js **20.11+**（推荐 22 LTS），npm 10+。
+
+```bash
+cd voice-knowledge-cards
+npm install
+cp .env.example .env      # Windows: copy .env.example .env
+# 编辑 .env，至少填写 MAIL_FROM 和一种邮件凭据
+npm start
+```
+
+打开 <http://localhost:3000>。
+
+> 麦克风在 `localhost` 可直接使用；通过 IP 或线上域名访问必须使用 HTTPS（浏览器安全限制）。
+>
+> 不配置 AI 也能完整使用，只是卡片摘要质量会降级为本地抽取。不配置服务端邮件时，会自动切换为“下载 Markdown + 打开本机邮件客户端”的发送方式。
+
+## 环境变量
+
+所有密钥和邮箱只放后端环境变量，浏览器代码中没有任何发件地址或密钥。
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `PORT` | 否 | 服务端口，默认 `3000` |
+| `HOST` | 否 | 监听地址，默认 `0.0.0.0` |
+| `TRUST_PROXY` | 线上建议 | 反向代理后设为 `true`，否则所有访客共享代理 IP 的限流桶 |
+| `NODE_ENV` | 线上建议 | 设为 `production` 启用 HSTS |
+| `AI_API_KEY` | 否 | OpenAI 兼容 API Key；不填则使用本地整理 |
+| `AI_BASE_URL` | 否 | 默认 `https://api.deepseek.com` |
+| `AI_MODEL` | 否 | 默认 `deepseek-chat` |
+| `AI_MAX_INPUT_CHARS` | 否 | 送给 AI 的最大转写字数，默认 `24000` |
+| `MAIL_FROM` | 邮件必填 | 发件人，必须是已验证地址，如 `VoiceCard <no-reply@your-domain.com>` |
+| `MAIL_REPLY_TO` | 否 | 回复地址 |
+| `MAIL_PROVIDER` | 否 | `resend` 或 `smtp`；留空则按凭据自动选择 |
+| `RESEND_API_KEY` | Resend 必填 | Resend API Key |
+| `SMTP_HOST` | SMTP 必填 | SMTP 服务器 |
+| `SMTP_PORT` | 否 | 默认 `587`；465 端口通常配 `SMTP_SECURE=true` |
+| `SMTP_SECURE` | 否 | `true` / `false`；留空时 465 端口自动视为 true |
+| `SMTP_USER` / `SMTP_PASS` | 视服务商 | SMTP 用户名和密码 / 应用专用密码 |
+| `SMTP_TLS_REJECT_UNAUTHORIZED` | 否 | 默认 `true`；生产环境不要设为 `false` |
+
+### AI 示例（DeepSeek）
+
+```env
+AI_API_KEY=sk-...
+AI_BASE_URL=https://api.deepseek.com
+AI_MODEL=deepseek-chat
+```
+
+也兼容 OpenAI 或其他兼容服务：
+
+```env
+AI_API_KEY=...
+AI_BASE_URL=https://api.openai.com/v1
+AI_MODEL=gpt-4o-mini
+```
+
+### 邮件示例（Resend）
+
+```env
+MAIL_FROM="VoiceCard <no-reply@your-verified-domain.com>"
+RESEND_API_KEY=re_...
+```
+
+使用 Resend 前需要在控制台验证发件域名，否则邮件会被拒绝。也可以使用 SMTP：
+
+```env
+MAIL_FROM="VoiceCard <your-account@gmail.com>"
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=your-account@gmail.com
+SMTP_PASS=your-app-password
+```
+
+Gmail 需要开启两步验证并生成“应用专用密码”，不要填写账号登录密码。生产环境建议使用自有域名邮箱或 Resend。
+
+## API
+
+### `GET /api/config`
+
+返回前端需要的非敏感能力开关：
+
+```json
+{
+  "ok": true,
+  "mailConfigured": true,
+  "mailProvider": "resend",
+  "aiConfigured": true,
+  "aiModel": "deepseek-chat",
+  "maxRecordingSeconds": 900
+}
+```
+
+### `POST /api/card`
+
+```json
+{
+  "transcript": "转写文本",
+  "recordedAt": "2026-12-08T12:00:00.000Z",
+  "timeZone": "Asia/Shanghai",
+  "durationSeconds": 42,
+  "mode": "recording"
+}
+```
+
+返回 `card` 与标准 Markdown 字符串，并标注 `engine: "ai" | "local"`。
+
+### `POST /api/send-email`
+
+```json
+{
+  "to": "person@example.com",
+  "card": { "title": "...", "summaryPoints": [], "transcript": "...", "...": "..." }
+}
+```
+
+服务端会重新校验和归一化卡片，并在服务端生成邮件 HTML 与 Markdown 附件，不信任客户端提供的附件内容。
+
+### `GET /api/health`
+
+用于平台健康检查，返回 `{ "ok": true }`。
+
+## 安全与隐私设计
+
+- **录音只在点击后开始**；`visibilitychange` / `pagehide` 会停止麦克风和识别。
+- `getUserMedia` 仅用于电平可视化和录音状态；不使用 `MediaRecorder`，不生成或上传音频文件。
+- 浏览器不使用任何持久化 web storage；卡片和 Markdown 只在内存中。
+- 后端无数据库、无文件写入；邮件附件在请求内生成。
+- 所有卡片内容在插入页面前使用 `textContent`；邮件和 Markdown 均转义用户文本。
+- 请求体限制 120 KB、转录限制 30,000 字、AI 超时 45 秒、邮件超时 30 秒。
+- CSP、`X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy`、`Permissions-Policy` 等安全头由服务端设置。
+- 生成卡片每 IP 10 分钟最多 40 次；发送邮件每 IP 15 分钟最多 6 次。限流在进程内存中，多实例部署需换成 Redis 等共享存储。
+- 不接受跨域 CORS；邮件和 AI 凭据只存在服务端环境变量。
+
+> **真实边界说明**：Chrome / Edge 等的浏览器内置语音识别可能由浏览器厂商在云端处理音频，具体以其隐私政策为准。本应用自身不会接收或保存音频。完全离线识别取决于浏览器/系统是否提供本地识别能力。
+
+## 浏览器兼容性
+
+| 浏览器 | 录音 + 转写 | 说明 |
+| --- | --- | --- |
+| Chrome / Edge（桌面与 Android） | 支持 | 推荐；Web Speech API 识别通常需要联网 |
+| Safari（macOS / iOS） | 通常支持 | 使用 `webkitSpeechRecognition`；系统版本和地区会影响可用性 |
+| Firefox | 通常不支持 | 页面会提示并保留“手动输入文字生成卡片”入口 |
+| 其他 WebView | 不确定 | 取决于宿主是否暴露 SpeechRecognition |
+
+麦克风还要求页面处于安全上下文：HTTPS 或 `localhost`。页面会提前检测并给出提示。
+
+## 识别与整理限制
+
+- 识别效果受环境噪音、多人同时说话、语速、口音、麦克风距离和专业术语影响，可能出现错字、漏句。
+- 自动生成的摘要可能遗漏细节；原始转录始终完整保留并可编辑。
+- 转录为空时不会生成卡片，会提示用户手动输入。
+- 本地降级整理是抽取式的，不会编造内容，但标题和要点质量弱于大模型。
+- 邮件送达受发件域名信誉、SPF/DKIM、收件方垃圾箱策略影响。
+
+## 测试与部署
+
+- 自动化测试：`npm test`（本仓库 48 项测试全部通过）。
+- 详细测试清单、浏览器兼容性验证与已知限制见 [TESTING.md](TESTING.md)。
+- GitHub Pages / Vercel / Render / Docker / VPS 部署与故障排查见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+
+## 公开链接与两种发送模式
+
+### 已上线：GitHub Pages 永久公开版
+
+```text
+https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
+```
+
+- 无需登录、无需银行卡、手机/电脑通用；
+- 录音、转写、卡片、Markdown 均在浏览器内完成，不依赖服务器；
+- 点击发送后下载 `knowledge-card-*.md`，并打开本机邮件客户端；邮件正文包含卡片摘要与转录节选，手动附加下载的 `.md` 即可真实发送。
+- 静态版没有 AI 与服务器直发，因此卡片标注“本地抽取整理”。
+
+### 可选：服务端直达发信（Resend）
+
+完整服务端版本已保留。若你有 Vercel 账号（免费 Hobby，无需信用卡）或自己的服务器，可按下面步骤启用“点击后由服务器直接发信”：
+
+1. 打开 <https://vercel.com/new/clone?repository-url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards>；
+2. 用 GitHub 登录并导入仓库；
+3. 环境变量填写 `MAIL_PROVIDER=resend`、`MAIL_FROM`、`RESEND_API_KEY`，以及 `TRUST_PROXY=true`、`NODE_ENV=production`；
+4. Deploy，获得 `https://<project>.vercel.app`。
+
+`api/` 目录已经适配 Vercel Serverless，`vercel.json` 会限制函数最长 60 秒并为静态资源加上 CSP 等安全头。Render 方式同样可用，但可能要求绑定银行卡。
+
+## 许可
+
+本项目代码可用于学习、内部工具和二次开发。使用的第三方服务（DeepSeek、Resend、SMTP 服务商）受其各自条款约束。
