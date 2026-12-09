@@ -80,9 +80,10 @@ test('the public shell uses no inline scripts, inline styles, or third-party ass
   assert.equal(/\sstyle="/i.test(html), false);
   assert.equal(/\son\w+=/i.test(html), false);
   assert.equal(/https?:\/\/(?!www\.w3\.org)/i.test(html), false);
-  assert.match(html, /src="local-card\.js"/);
-  assert.match(html, /src="app\.js"/);
-  assert.match(html, /href="styles\.css"/);
+  assert.match(html, /src="local-card\.js\?v=[^"]+"/);
+  assert.match(html, /src="record-store\.js\?v=[^"]+"/);
+  assert.match(html, /src="app\.js\?v=[^"]+"/);
+  assert.match(html, /href="styles\.css\?v=[^"]+"/);
 });
 
 test('the stylesheet includes a mobile layout and reduced-motion support', () => {
