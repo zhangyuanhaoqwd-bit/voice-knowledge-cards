@@ -217,7 +217,7 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 ```json
 {
   "to": "person@example.com",
-  "cards": [{ "title": "知识卡片-01", "summaryPoints": ["知识要点"], "tags": [], "timeLabel": "录制时间", "durationSeconds": 900 }]
+  "cards": [{ "title": "知识卡片-01", "summaryPoints": ["知识要点"], "tags": [], "recordedAtLabel": "录制时间", "durationSeconds": 900 }]
 }
 ```
 
@@ -276,8 +276,9 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 
 - 无需登录、无需银行卡、手机/电脑通用；
 - 录音、转写、卡片、Markdown 均在浏览器内完成，不依赖服务器；
-- 点击“准备邮件草稿”后，选择邮件应用、Gmail、Outlook 或复制正文；自行下载 `knowledge-card-*.md` 并附加后发送。草稿正文包含摘要与转录节选，完整原文在 Markdown 中。
-- 静态版没有 AI 与服务器直发，因此卡片标注“本地抽取整理”。
+- 当前公开站已连接 Cloudflare SMTP 邮件服务，可直接打包发送知识卡片 ZIP，成功后清空五条记录；邮件不含原始转写。
+- 未配置邮件接口的副本可选择邮件应用、Gmail、Outlook 或复制摘要草稿，由用户自行发送；打包直发需新版 Worker。
+- 静态页面不调用 AI，卡片标注“本地抽取整理”；邮件由配置的服务器接口投递。
 
 ### 可选：Cloudflare Worker 直达发信（推荐，无需信用卡）
 

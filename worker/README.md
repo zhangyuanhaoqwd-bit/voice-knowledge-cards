@@ -86,6 +86,7 @@ npm run build:pages
 - `GET /api/config`：返回配置完整性和提供商，不包含邮箱、SMTP 主机或授权码。
 - `POST /api/send-email`：新版请求为 `{to, cards}`，支持 1–5 张知识卡片，服务端只接收标题、摘要、标签与时间，生成一封邮件及 ZIP 附件，不打包原始转写。保留旧版 `{to, card}` 协议兼容既有页面。
 - 新版配置接口返回 `cardPackageVersion: 1`；先部署此 Worker，再更新前端，否则新版页面会提示接口需要更新。构建依赖仓库根目录的 `lib/card-package.cjs`，请从完整仓库进入 `worker/` 构建。
+- 回滚后更新时，`keep_vars` 继承的最新上传版本可能与实际接收流量的版本不同。须核对配置来源；本次使用 [Worker Versions API](https://developers.cloudflare.com/api/workers/versions/methods/create/) 的 `inherit` 绑定并指定已验证的 `version_id`，在 Cloudflare 内部保留 Secret。上线后必须确认公开配置为 `mailConfigured: true` 且 `cardPackageVersion: 1`。
 - 发送成功表示 SMTP 服务商已经接受邮件，不保证进入收件箱；请检查垃圾邮件和服务商退信。
 - SMTP 命令日志禁用，供应商异常不直接返回客户端；发送完成或失败都会尝试关闭连接。
 - 保留来源限制和按边缘节点计数的基础限流；来源限制不是身份认证，面向公众大量开放时仍需更强的限流或验证。

@@ -143,8 +143,10 @@ STATIC_URL=https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/ node too
 - [ ] 允许权限 → 计时器从 `00:00` 开始，波形随声音变化，状态为“录制中”。
 - [ ] 录制中切到其他标签页 → 自动结束，状态进入“转写中”。
 - [ ] 录制中关闭标签页 → 麦克风指示灯熄灭（系统无残留录音）。
-- [ ] 达到 15 分钟上限 → 自动结束并提示。
-- [ ] DevTools → Application → Storage：页面没有 localStorage / sessionStorage / IndexedDB 数据。
+- [ ] 每 15 分钟生成一条带序号的转写文档；达到 1 小时上限自动结束。
+- [ ] DevTools → Application → Storage：localStorage 最多保存五条转写与卡片；刷新后可恢复，不保存音频。
+- [ ] 存满后新建或保存第六条出现选择弹窗：发送后清空、直接清空、取消保留；录制中存满应停止录制并保留待保存段。
+- [ ] 打包邮件 ZIP 只含知识卡片；成功后清空转写与卡片，失败及超时保留。
 - [ ] DevTools → Network：没有任何音频 Blob 上传请求（仅 `/api/card` JSON）。
 
 ### B. 转写与卡片
@@ -211,4 +213,4 @@ STATIC_URL=https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/ node too
 - 语音识别对噪音、口音、语速、多人重叠敏感。
 - 多实例部署时当前内存限流不共享。
 - 公开邮件接口存在被滥用的可能，生产环境建议加 Turnstile、共享限流和邮件额度告警。
-- 项目没有数据库，因此没有历史记录；刷新即清空。
+- 项目没有服务器数据库；历史记录只保存在当前浏览器，最多五条，不跨设备同步。
