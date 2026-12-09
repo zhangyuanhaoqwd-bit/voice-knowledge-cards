@@ -1,7 +1,9 @@
-name = "voice-card-mail"
+name = "voice-knowledge-cards"
 main = "src/index.js"
 compatibility_date = "2026-12-08"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
+keep_vars = true
 
 [vars]
 ALLOWED_ORIGIN = "https://zhangyuanhaoqwd-bit.github.io"

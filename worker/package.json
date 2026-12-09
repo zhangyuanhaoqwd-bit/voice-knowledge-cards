@@ -5,18 +5,25 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "build": "wrangler deploy --dry-run --outdir dist",
     "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "worker-mailer": "1.3.1"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
   },
   "cloudflare": {
     "bindings": {
-      "RESEND_API_KEY": {
-        "description": "Resend API Key (re_...). Create one in Resend → API Keys."
+      "SMTP_PASS": {
+        "description": "SMTP app password / authorization code. Never use your mailbox login password."
       },
       "MAIL_FROM": {
-        "description": "Verified sender, e.g. VoiceCard <no-reply@your-domain.com>."
+        "description": "Sender accepted by your SMTP provider, e.g. VoiceCard <your-account@example.com>."
+      },
+      "SMTP_USER": {
+        "description": "SMTP login username, usually your full sender email address."
       }
     }
   }

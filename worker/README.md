@@ -1,89 +1,92 @@
-# VoiceCard 邮件 Worker（Resend）
+# VoiceCard 邮件 Worker：SMTP / Resend
 
-这是公开 GitHub Pages 页面专用的轻量邮件 API。它只做一件事：把已经生成好的知识卡片通过 **Resend** 发到用户填写的邮箱，并在邮件中附带 Markdown 文件。
+现有 GitHub Pages 页面调用此 API，即可直接提交邮件，无需打开本机邮件客户端。卡片仍在浏览器本地生成，授权码只保存在 Cloudflare。
 
-**不需要 Vercel，不需要信用卡，不需要把 Resend Key 放进前端。**
+SMTP 集成使用 [zou-yu/worker-mailer](https://github.com/zou-yu/worker-mailer)，支持 UTF-8 正文、HTML 和 Markdown 附件。不需要 Resend，也不要求自有发件域名；仍需拥有允许 SMTP 发信的邮箱账号，并遵守该服务商的限制。
 
----
+## 1. 准备邮箱
 
-## 一键部署（推荐）
+在邮箱服务商设置中启用 SMTP，生成应用授权码。不要使用网页登录密码，也不要把授权码放进前端、GitHub 或聊天记录。
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/tree/main/worker)
+当前适配仅允许 **465 端口直接 TLS**。上游库支持 587 STARTTLS，但其升级行为是机会式的；为避免认证降级为明文，本适配不启用此方式。Cloudflare 也禁止 SMTP 25 端口。主机名以你的服务商官方说明为准。
 
-1. 点击按钮，用 Cloudflare 账号登录（可邮箱注册，免费 Hobby，无需绑卡）。
-2. 按页面提示创建 Worker，名称可用 `voice-card-mail`。
-3. 页面会提示填写：
-   - `RESEND_API_KEY`：Resend 控制台创建的 API Key
-   - `MAIL_FROM`：`VoiceCard <no-reply@你的已验证域名>`
-   - `ALLOWED_ORIGIN`：`https://zhangyuanhaoqwd-bit.github.io`
-4. 部署完成后，在 Worker 详情页复制 `https://voice-card-mail.<你的子域>.workers.dev` 地址。
-5. 把该 Worker 地址发给我，我把公开页面的 `config.js` 指向它，并做真实收件验证。
+## 2. 安装并构建
 
-配置辅助页（部署后可在里面检测 Worker 是否已生效）：
+要求 Node 20.11+；建议使用当前 LTS。
 
-<https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/setup.html>
-
-> Cloudflare 可能会先把仓库克隆到你的 GitHub 账号；如果该 OAuth 流程不可用，直接使用下面的手工粘贴方式。
-
----
-
-## 手工部署（不依赖 GitHub 登录）
-
-1. 登录 <https://dash.cloudflare.com/>。
-2. 左侧 **Workers & Pages → Create → Worker**，命名 `voice-card-mail`，创建。
-3. 点击 **Edit code**，删除模板代码，把 [`src/index.js`](src/index.js) 全部内容粘贴进去。
-4. **Deploy**。
-5. 进入 **Settings → Variables and Secrets**：
-   - Secret：`RESEND_API_KEY` = `re_...`
-   - Secret：`MAIL_FROM` = `VoiceCard <no-reply@your-verified-domain.com>`
-   - Text：`ALLOWED_ORIGIN` = `https://zhangyuanhaoqwd-bit.github.io`
-   - 可选 Secret：`MAIL_REPLY_TO`
-6. 再次 **Deploy**。
-7. 打开 `https://voice-card-mail.<你的子域>.workers.dev/api/health`，应返回：
-
-```json
-{"ok":true,"service":"voice-card-mail-worker"}
+```bash
+cd worker
+npm ci
+npm run build
 ```
 
-8. 打开 `/api/config`，应返回 `"mailConfigured":true`。
+[wrangler.toml](wrangler.toml) 已启用 `nodejs_compat`。SMTP 依赖需要打包，**不能把未打包的源码直接粘贴到 Dashboard**。
 
-如果 `mailConfigured` 是 false，说明 `RESEND_API_KEY` 或 `MAIL_FROM` 没有保存成 Secret，或还没有重新部署。
+本地预览时复制 [.dev.vars.example](.dev.vars.example) 为 `.dev.vars` 并填入本地凭据；该文件已被忽略。
 
----
+## 3. 部署与 Secret
 
-## 配置 Resend
+```bash
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put SMTP_USER
+npx wrangler secret put SMTP_PASS
+npx wrangler secret put MAIL_FROM
+```
 
-1. 登录 <https://resend.com/>。
-2. **Domains** 中确认你的域名状态是 **Verified**。
-3. **API Keys** 创建 Key，建议使用 **Sending access**，并限制到该域名。
-4. Worker 的 `MAIL_FROM` 必须使用该已验证域名下的地址，例如：
-   `VoiceCard <no-reply@mail.your-domain.com>`。
-5. 先在 Resend 控制台发送测试邮件，确认域名与 DNS 记录正常。
+以上命令会逐项交互输入；不要把授权码写在命令行参数中。也可在 Cloudflare Worker → Settings → Variables and Secrets → Add 中选择 Secret 填写。
 
----
+在 Dashboard 中配置以下非敏感变量：
 
-## 接口与安全
+| 变量 | 值 |
+| --- | --- |
+| `MAIL_PROVIDER` | `smtp` |
+| `SMTP_HOST` | 发件邮箱服务商提供的 SMTP 主机名 |
+| `SMTP_PORT` | `465` |
+| `SMTP_SECURE` | `true` |
+| `ALLOWED_ORIGIN` | `https://zhangyuanhaoqwd-bit.github.io` |
 
-- `GET /api/config`：返回 `mailConfigured` 与 `localCardOnly:true`。
-- `GET /api/health`：健康检查。
-- `POST /api/send-email`：校验收件邮箱和卡片，调用 Resend，返回成功/失败。
-- 只允许 `ALLOWED_ORIGIN` 的跨域请求；不返回 Resend Key 或发件地址。
-- 每个 IP 15 分钟最多 6 封（Cloudflare Cache API 的轻量限流，按边缘节点计数）。
-- 邮件正文和 Markdown 附件均在 Worker 内重新生成，不信任客户端传入的附件内容。
-- 卡片最多 30,000 字，摘要最多 6 条。
+Secret：
 
-> 这是一个公开的邮件发送入口，基础限流不能完全防止滥用。面向大量公开流量时，建议在 Cloudflare WAF 增加 Rate Limiting 规则，或加 Turnstile。Resend 侧也要设置每日额度和告警。
+| Secret | 值 |
+| --- | --- |
+| `SMTP_USER` | SMTP 登录名，通常为完整邮箱地址 |
+| `SMTP_PASS` | 邮箱应用授权码 |
+| `MAIL_FROM` | 该服务商允许的发件人，例如 `VoiceCard <your-account@example.com>` |
+| `MAIL_REPLY_TO` | 可选回复邮箱 |
 
----
+若使用 Dashboard 手工上传，上传 `npm run build` 生成的完整代码和相应模块，确保运行时启用 `nodejs_compat`。不可用依赖缺失的裸源码替代。
 
-## 部署完成后
+配置发布后，访问 `/api/config` 应返回 `mailConfigured: true`、`mailProvider: "smtp"`。这只确认配置字段完整，**不能证明登录成功或实际送达**；真实发送必须另做收件验收。
 
-把 Worker 地址发给我。我会更新：
+## 4. 连接 GitHub Pages
+
+部署完成后，把真实 Worker 地址填入 [前端配置](../public/config.js)：
 
 ```js
-// public/config.js
-window.VOICE_CARD_API_BASE = 'https://voice-card-mail.<你的子域>.workers.dev';
+window.VOICE_CARD_API_BASE = 'https://实际部署名称.实际子域.workers.dev';
 window.VOICE_CARD_LOCAL_CARD_ONLY = true;
 ```
 
-然后重新构建 `docs/` 并发布 GitHub Pages。之后公开页面的发送按钮会直接调用 Worker，由 Resend 投递，不再打开本机邮件客户端。
+然后在项目根目录运行：
+
+```bash
+npm run build:pages
+```
+
+将更新后的前端和 `docs/` 发布到 GitHub Pages。不要填入未经部署和验证的占位地址。也可使用 [配置辅助页](../public/setup.html) 检测健康和能力接口。
+
+## 5. 保留 Resend 模式
+
+配置 `MAIL_PROVIDER=resend`，以及 Secret `RESEND_API_KEY`、`MAIL_FROM`。发件人必须满足 Resend 的域名验证要求。显式选择 SMTP 后，缺少 SMTP 凭据时不会偷偷切换成 Resend。
+
+## 接口和边界
+
+- `GET /api/health`：接口存活状态。
+- `GET /api/config`：返回配置完整性和提供商，不包含邮箱、SMTP 主机或授权码。
+- `POST /api/send-email`：请求为 `{to, card}`，保持现有页面协议；服务端重新校验并生成正文和 Markdown 附件。
+- 发送成功表示 SMTP 服务商已经接受邮件，不保证进入收件箱；请检查垃圾邮件和服务商退信。
+- SMTP 命令日志禁用，供应商异常不直接返回客户端；发送完成或失败都会尝试关闭连接。
+- 保留来源限制和按边缘节点计数的基础限流；来源限制不是身份认证，面向公众大量开放时仍需更强的限流或验证。
+
+测试：在项目根目录运行 `node --test test/worker.test.js`。SMTP 请求结构与错误分支使用模拟连接验证；实际 TCP、邮箱登录和收件必须在 Cloudflare 环境另行验证。

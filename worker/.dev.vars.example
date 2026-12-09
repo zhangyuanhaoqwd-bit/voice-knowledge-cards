@@ -1,8 +1,15 @@
 # Cloudflare Worker secrets.
 # During a Deploy to Cloudflare flow, these are prompted on the setup page.
 # Never commit real values.
+MAIL_PROVIDER=smtp
+SMTP_HOST=smtp.your-provider.example
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=your-account@example.com
+SMTP_PASS=
+MAIL_FROM="VoiceCard <your-account@example.com>"
+# Alternatively: MAIL_PROVIDER=resend, RESEND_API_KEY=re_..., verified MAIL_FROM.
 RESEND_API_KEY=
-MAIL_FROM="VoiceCard <no-reply@your-verified-domain.com>"
 # Optional:
 MAIL_REPLY_TO=
 ALLOWED_ORIGIN=https://zhangyuanhaoqwd-bit.github.io
