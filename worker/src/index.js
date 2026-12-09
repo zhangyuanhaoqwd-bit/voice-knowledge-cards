@@ -7,7 +7,7 @@
  *   POST /api/send-email
  *
  * Card generation stays in the browser. This Worker only validates the card
- * and sends it through Resend. Secrets stay in Cloudflare.
+ * and sends it through SMTP (worker-mailer) or Resend. Secrets stay in Cloudflare.
  */
 
 const MAX_TRANSCRIPT_CHARS = 30000;
@@ -337,8 +337,73 @@ function base64Encode(text) {
   return btoa(binary);
 }
 
+function senderAddress(value) {
+  const text = String(value || '').trim();
+  if (/[\r\n]/.test(text)) return null;
+  const match = text.match(/^([^<>]*)<([^<>]+)>$/);
+  const email = match ? match[2].trim() : text;
+  if (!isValidEmail(email)) return null;
+  return { email, ...(match ? { name: match[1].trim().replace(/^"|"$/g, '') } : {}) };
+}
+
+function mailProvider(env) {
+  const provider = String(env.MAIL_PROVIDER || '').trim().toLowerCase();
+  if (provider) return ['smtp', 'resend'].includes(provider) ? provider : null;
+  return String(env.SMTP_HOST || '').trim() ? 'smtp' : env.RESEND_API_KEY ? 'resend' : null;
+}
+
+function smtpConfig(env) {
+  const host = String(env.SMTP_HOST || '').trim();
+  const port = Number(env.SMTP_PORT || 465);
+  const username = String(env.SMTP_USER || '').trim();
+  const password = String(env.SMTP_PASS || '');
+  // Require TLS from connection establishment. The library's STARTTLS support
+  // is opportunistic and can authenticate without TLS when it is not advertised.
+  const secure = String(env.SMTP_SECURE || 'true').toLowerCase();
+  if (!host || /[\s/:]/.test(host) || port !== 465 ||
+      secure !== 'true' || !username || !password || /[\r\n]/.test(username + password)) {
+    return null;
+  }
+  return {
+    host, port, secure: true, startTls: false,
+    credentials: { username, password },
+    authType: ['login', 'plain'],
+    logLevel: 4, // LogLevel.NONE: SMTP responses may contain private information.
+    socketTimeoutMs: 10000,
+    responseTimeoutMs: 10000,
+  };
+}
+
 function mailConfigured(env) {
-  return Boolean(String(env.RESEND_API_KEY || '').trim() && String(env.MAIL_FROM || '').trim());
+  if (!senderAddress(env.MAIL_FROM)) return false;
+  const provider = mailProvider(env);
+  return provider === 'smtp' ? Boolean(smtpConfig(env))
+    : provider === 'resend' && Boolean(String(env.RESEND_API_KEY || '').trim());
+}
+
+async function sendWithSmtp({ to, card, env }, loadMailer) {
+  const { WorkerMailer } = await loadMailer();
+  const payload = {
+    from: senderAddress(env.MAIL_FROM),
+    to,
+    subject: cleanText(`【知识卡片】${card.title}`, 160),
+    text: buildEmailText(card),
+    html: buildEmailHtml(card),
+    attachments: [{
+      filename: buildFilename(card),
+      content: base64Encode(buildMarkdown(card)),
+      mimeType: 'text/markdown; charset=utf-8',
+    }],
+  };
+  if (isValidEmail(env.MAIL_REPLY_TO)) payload.reply = normalizeEmail(env.MAIL_REPLY_TO);
+  const mailer = await WorkerMailer.connect(smtpConfig(env));
+  try {
+    await mailer.send(payload);
+  } finally {
+    // A failed QUIT must not turn an accepted message into a reported failure.
+    await mailer.close().catch(() => {});
+  }
+  return { provider: 'smtp' };
 }
 
 async function isRateLimited(request) {
@@ -413,7 +478,8 @@ async function sendWithResend({ to, card, env }) {
   }
 }
 
-export default {
+export function createWorker({ loadMailer = () => import('worker-mailer') } = {}) {
+  return {
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -442,7 +508,7 @@ export default {
           ok: true,
           appName: '录音转知识卡片工具',
           mailConfigured: configured,
-          mailProvider: configured ? 'resend' : null,
+          mailProvider: configured ? mailProvider(env) : null,
           aiConfigured: false,
           aiModel: null,
           localCardOnly: true,
@@ -460,7 +526,7 @@ export default {
           env,
           503,
           'MAIL_NOT_CONFIGURED',
-          '邮件服务尚未配置。请在 Cloudflare Worker 中设置 RESEND_API_KEY 和 MAIL_FROM。',
+          '邮件服务尚未配置。请在 Cloudflare Worker 中设置发件人及 SMTP 或 Resend 凭据。',
         );
       }
       if (await isRateLimited(request)) {
@@ -489,7 +555,9 @@ export default {
       }
 
       try {
-        const result = await sendWithResend({ to, card, env });
+        const result = mailProvider(env) === 'smtp'
+          ? await sendWithSmtp({ to, card, env }, loadMailer)
+          : await sendWithResend({ to, card, env });
         return json(
           {
             ok: true,
@@ -507,11 +575,16 @@ export default {
           env,
           502,
           'MAIL_SEND_FAILED',
-          '邮件发送失败。请确认 Resend 发件域名已验证，稍后再试。',
+          mailProvider(env) === 'smtp'
+            ? '邮件提交未完成。请先检查收件箱；若未收到，请检查 SMTP 地址、TLS 端口及邮箱授权码。'
+            : '邮件发送失败。请确认 Resend 发件域名已验证，稍后再试。',
         );
       }
     }
 
     return fail(env, 404, 'NOT_FOUND', '接口不存在。');
   },
-};
+  };
+}
+
+export default createWorker();
