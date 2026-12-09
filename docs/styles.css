@@ -1812,6 +1812,41 @@ input[type="email"] {
   margin-top: 16px;
 }
 
+.mail-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0;
+  margin: 0 0 24px;
+  border: 0;
+}
+
+.mail-choices legend { margin-bottom: 12px; }
+.mail-choices label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  padding: 16px;
+  border: 1px solid var(--line, #d7ddd4);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.mail-choices label:has(input:checked) {
+  border-color: var(--green);
+  background: var(--lime-soft);
+}
+.mail-choices input { accent-color: var(--green); }
+.mail-choices span { grid-column: 2; font-size: 12px; overflow-wrap: anywhere; }
+.setup-page input[type="email"], .setup-page input[type="url"] { width: 100%; min-width: 0; }
+.setup-page input[type="url"] { padding: 12px; border: 1px solid #d7ddd4; border-radius: 8px; }
+.setup-page summary { cursor: pointer; line-height: 1.7; }
+#sender-feedback { margin-top: 24px; }
+#sender-summary { margin-bottom: 12px; }
+@media (max-width: 480px) {
+  .mail-choices { grid-template-columns: 1fr; }
+  .setup-page .button { max-width: 100%; white-space: normal; }
+}
+
 .setup-steps,
 .setup-checklist {
   margin: 0;

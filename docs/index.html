@@ -24,7 +24,7 @@
     <div class="page-glow page-glow-two" aria-hidden="true"></div>
 
     <header class="site-header">
-      <a class="brand" href="/" aria-label="录音转知识卡片工具首页">
+      <a class="brand" href="./" aria-label="录音转知识卡片工具首页">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" fill="none">
             <path d="M7 17.5v-3M11.5 21V11M16 24V8M20.5 20v-8M25 17.5v-3" />
@@ -51,7 +51,7 @@
           </h1>
           <p class="hero-lede">
             录制一段话，实时转写并整理成有标题、摘要和原始文本的知识卡片。
-            一键发送到邮箱，Markdown 附件直接收进你的笔记知识库。
+            复制或下载 Markdown，直接收进你的笔记知识库；也可准备邮件草稿，配置邮件服务后支持直接发送。
           </p>
           <ul class="hero-points" aria-label="产品特点">
             <li>无需注册</li>
@@ -280,14 +280,15 @@
               </div>
               <p class="field-error" id="email-error" role="alert" hidden></p>
               <p class="field-help" id="email-help">
-                邮件正文展示完整卡片，附件为带 YAML 头信息的 Markdown 文档，可直接归档到 Obsidian、Logseq 等知识库。
+                邮件服务可用时直接投递；否则准备邮件草稿，由你在邮箱中发送。完整卡片可通过“下载 .md”保存，草稿正文仅包含摘要和转录节选，Markdown 附件需手动添加。
               </p>
               <p class="config-note" id="mail-config-note" hidden>
-                当前未配置服务端邮件。发送时会下载 Markdown 附件并打开你的邮件客户端，请确认发送。
+                当前未配置服务端邮件。可准备邮件草稿，请下载 Markdown 并在自己的邮箱中附加后发送。
               </p>
               <p class="send-result" id="send-result" role="status" hidden></p>
               <div class="webmail-links" id="webmail-links" hidden>
-                <span>没有自动打开邮件应用？用网页邮箱继续：</span>
+                <span>选择发送方式（本站无法确认草稿是否已发送）：</span>
+                <a id="mail-client-link" href="#">打开邮件应用</a>
                 <a id="gmail-link" href="#" target="_blank" rel="noopener noreferrer">Gmail</a>
                 <a id="outlook-link" href="#" target="_blank" rel="noopener noreferrer">Outlook</a>
                 <button class="text-button" id="copy-mail" type="button">复制邮件正文</button>
@@ -321,7 +322,7 @@
               </svg>
             </span>
             <h3>临时数据，不持久化</h3>
-            <p>页面不使用 localStorage 或 IndexedDB，刷新即清空。生成卡片时，转写会临时发送至本站后端处理，不在服务器保存。</p>
+            <p>页面不使用 localStorage 或 IndexedDB，刷新即清空，请及时下载。静态版在浏览器本地整理；连接后端后，转写才会提交至后端处理。</p>
           </article>
           <article class="principle-card">
             <span class="principle-icon" aria-hidden="true">

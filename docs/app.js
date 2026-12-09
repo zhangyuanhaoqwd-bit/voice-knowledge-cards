@@ -6,6 +6,7 @@
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
+  const CONFIG_TIMEOUT_MS = 8000;
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const EMAIL_PATTERN =
     /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
@@ -59,7 +60,7 @@
     },
     mailclient: {
       label: '邮件已准备',
-      detail: '已下载 Markdown 并打开邮件客户端，请确认收件人并附加文件后发送。',
+      detail: '邮件草稿已准备。请打开邮件应用或网页邮箱，手动附加 Markdown 后发送；本站无法确认投递。',
       stage: 'MAIL READY',
       caption: '请在邮件客户端确认',
     },
@@ -111,6 +112,7 @@
     toastTimer: null,
     requestController: null,
     configLoaded: false,
+    configPromise: null,
   };
 
   const el = {};
@@ -159,6 +161,7 @@
       'webmail-links',
       'gmail-link',
       'outlook-link',
+      'mail-client-link',
       'copy-mail',
       'mail-config-note',
       'toast',
@@ -261,7 +264,7 @@
       el.stopBtn.disabled = !state.isRecording || state.isStarting || state.isFinalizing;
     }
     if (el.transcript) {
-      el.transcript.readOnly = state.isRecording || state.isStarting || state.isFinalizing;
+      el.transcript.readOnly = state.isRecording || busy;
     }
     if (el.clearBtn) {
       el.clearBtn.disabled = busy || state.isRecording || (!hasText && !state.card);
@@ -274,24 +277,29 @@
     }
     if (el.sendBtn) {
       el.sendBtn.disabled =
-        !state.card || busy || state.isDirty || !state.lastGeneratedTranscript;
+        !state.card || busy || !state.configLoaded || state.isDirty || !state.lastGeneratedTranscript;
       el.sendBtn.setAttribute('aria-busy', state.isSending ? 'true' : 'false');
       el.sendBtn.classList.toggle('is-sending', state.isSending);
       const label = el.sendBtn.querySelector('.send-label');
       if (label) {
         label.textContent = state.isSending
-          ? '准备中…'
+          ? '处理中…'
+          : !state.configLoaded
+            ? '检测邮件能力…'
           : state.staticMode || state.mailConfigured === false
-            ? '用邮件客户端发送'
+            ? '准备邮件草稿'
             : '发送到邮箱';
       }
+    }
+    for (const button of [el.copyMd, el.downloadMd]) {
+      if (button) button.disabled = !state.card || busy || state.isDirty;
     }
   }
 
   function updateCharCount() {
     if (!el.charCount || !el.transcript) return;
     const count = el.transcript.value.length;
-    el.charCount.textContent = `${count.toLocaleString('zh-CN')} 字`;
+    el.charCount.textContent = `${count.toLocaleString('zh-CN')} / 30,000 字`;
     el.charCount.classList.toggle('is-near-limit', count > 27000);
   }
 
@@ -303,6 +311,10 @@
     }
     const dirty = el.transcript.value.trim() !== state.lastGeneratedTranscript;
     state.isDirty = dirty;
+    if (dirty) {
+      hideWebmailLinks();
+      if (el.sendResult) el.sendResult.hidden = true;
+    }
     if (el.cardBadge) el.cardBadge.textContent = dirty ? 'EDITED' : 'READY';
     if (el.cardResult) el.cardResult.classList.toggle('is-stale', dirty);
     if (dirty && state.phase !== 'sending' && state.phase !== 'generating') {
@@ -375,17 +387,26 @@
     if (el.mailConfigNote) {
       el.mailConfigNote.textContent =
         message ||
-        '当前为静态公开版：知识卡片在浏览器本地生成。点击发送会下载 Markdown 附件并打开你的邮件客户端，请确认发送并附加文件。';
+        '当前未连接可用后端：卡片在浏览器本地生成。邮件仅能准备草稿，请自行下载 Markdown，在邮件应用或网页邮箱中附加后发送。';
       el.mailConfigNote.hidden = false;
     }
     updateButtons();
   }
 
   async function loadConfig() {
+    // GitHub Pages cannot serve API routes, including under project URLs.
+    if (!API_BASE && window.location.hostname.endsWith('.github.io')) {
+      state.configLoaded = true;
+      activateStaticMode();
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
     try {
       const response = await fetch(apiUrl('/api/config'), {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
+        signal: controller.signal,
       });
       if (!response.ok) {
         activateStaticMode();
@@ -404,13 +425,17 @@
       if (el.mailConfigNote) {
         if (!state.mailConfigured) {
           el.mailConfigNote.textContent =
-            '服务端邮件未配置。发送时会下载 Markdown 附件并打开你的邮件客户端，请确认发送。';
+            '服务端邮件未配置。可以准备邮件草稿，下载 Markdown 后在自己的邮箱中附加并发送。';
         }
         el.mailConfigNote.hidden = state.mailConfigured;
       }
       updateButtons();
     } catch {
       activateStaticMode();
+    } finally {
+      window.clearTimeout(timeout);
+      state.configLoaded = true;
+      updateButtons();
     }
   }
 
@@ -504,6 +529,7 @@
     recognition.maxAlternatives = 1;
 
     recognition.onresult = (event) => {
+      if (state.recognition !== recognition) return;
       let interim = '';
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const result = event.results[i];
@@ -564,13 +590,18 @@
 
   function renderTranscript() {
     if (!el.transcript) return;
-    const mixed = joinSpeech(state.finalTranscript, state.interimTranscript);
+    const mixed = joinSpeech(state.finalTranscript, state.interimTranscript).slice(0, MAX_TRANSCRIPT_CHARS);
     if (el.transcript.value !== mixed) {
       el.transcript.value = mixed;
       updateCharCount();
     }
     if (state.isRecording) {
       el.transcript.scrollTop = el.transcript.scrollHeight;
+      if (mixed.length >= MAX_TRANSCRIPT_CHARS) {
+        state.finalTranscript = mixed;
+        state.interimTranscript = '';
+        stopRecording({ auto: true, reason: '已达到 30,000 字上限，已自动结束并保留转写。' });
+      }
     }
   }
 
@@ -914,7 +945,7 @@
     const { notice = '', automatic = false } = options;
     state.card = card;
     state.markdown = markdown;
-    state.lastGeneratedTranscript = card.transcript;
+    state.lastGeneratedTranscript = el.transcript.value.trim();
     state.lastCardMode = card.mode;
     state.isDirty = false;
     state.aiConfigured = card.engine === 'ai';
@@ -925,7 +956,7 @@
       'ready',
       notice ||
         (state.staticMode || state.mailConfigured === false
-          ? '卡片已在浏览器本地生成。发送时会下载 Markdown 附件并打开你的邮件客户端。'
+          ? '卡片已生成，可复制或下载 Markdown，也可准备邮件草稿后自行发送。'
           : '卡片已生成。可以复制、下载 Markdown，或直接发送到邮箱。'),
     );
     if (window.matchMedia('(max-width: 1040px)').matches) {
@@ -938,7 +969,7 @@
 
   async function generateCard(options = {}) {
     const { automatic = false } = options;
-    if (state.isGenerating || state.isRecording || state.isStarting) return;
+    if (state.isGenerating || state.isSending || state.isFinalizing || state.isRecording || state.isStarting) return;
     const transcript = el.transcript.value.trim();
     if (!transcript) {
       setPhase('error', '没有可整理的转写内容。请先录制，或手动输入文字后再试。');
@@ -951,6 +982,8 @@
     }
 
     state.isGenerating = true;
+    updateButtons();
+    await state.configPromise;
     const mode = state.startedAt ? 'recording' : 'manual';
     const recordedAt =
       state.recordedAt ||
@@ -973,7 +1006,7 @@
           notice:
             state.mailConfigured === true
               ? '卡片已在浏览器本地生成，转写不会上传；发送时由云端邮件服务直接投递。'
-              : '静态公开版：卡片已在浏览器本地生成，不会上传转写。发送时会打开你的邮件客户端。',
+              : '卡片已在浏览器本地生成，不会上传转写。可复制、下载 Markdown 或准备邮件草稿。',
           automatic,
         });
         updateButtons();
@@ -1026,10 +1059,10 @@
           });
         } else {
           activateStaticMode(
-            '服务端卡片接口不可用，已自动切换为浏览器本地整理。发送时会打开你的邮件客户端并下载 Markdown 附件。',
+            '服务端卡片接口不可用，已切换为浏览器本地整理。可下载 Markdown 或准备邮件草稿。',
           );
           commitGeneratedCard(local.card, local.markdown, {
-            notice: '服务端暂不可用，卡片已在浏览器本地生成。发送时会打开你的邮件客户端。',
+            notice: '服务端暂不可用，卡片已在浏览器本地生成。可下载 Markdown 或准备邮件草稿。',
             automatic,
           });
         }
@@ -1152,13 +1185,13 @@
       '',
       `${card.mode === 'manual' ? '录入时间' : '录制时间'}：${label}`,
       '',
-      `Markdown 文件已下载：${buildFilename(card)}`,
+      `Markdown 附件文件名：${buildFilename(card)}`,
       '请在邮件中添加该 .md 附件后发送。',
       '',
       '摘要要点：',
       ...points.map((point) => `• ${point}`),
       '',
-      '原始转录（节选）：',
+      (card.transcript || '').length > 1200 ? '原始转录（节选，完整内容见 Markdown 附件）：' : '原始转录：',
       transcript,
       '',
       '—— 录音转知识卡片工具',
@@ -1174,13 +1207,8 @@
       setPhase('error', message);
       return;
     }
-    state.isSending = true;
-    setPhase('sending', '正在下载 Markdown 并准备邮件客户端…');
-    updateButtons();
-
     try {
       const filename = buildFilename(state.card);
-      downloadMarkdown();
       const subject = `【知识卡片】${state.card.title}`.slice(0, 140);
       const body = buildMailClientBody(state.card);
       const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
@@ -1188,25 +1216,13 @@
       )}&body=${encodeURIComponent(body)}`;
 
       showWebmailLinks(email, subject, body);
+      if (el.mailClientLink) el.mailClientLink.href = mailto;
+      setPhase('mailclient', `已为 ${email} 准备邮件草稿，尚未发送。请下载 Markdown，再选择邮件应用或网页邮箱继续。`);
       showSendResult(
-        `正在打开邮件客户端。若浏览器询问，请允许打开邮件应用；已下载 ${filename}，请在邮件中作为附件添加。`,
+        `草稿已准备，尚未发送。请点击“下载 .md”保存 ${filename}，并在邮箱中手动附加；如未配置邮件应用，可复制正文到 QQ 邮箱、163 邮箱等发送。`,
         false,
       );
-      window.setTimeout(() => {
-        window.location.href = mailto;
-        state.isSending = false;
-        setPhase(
-          'mailclient',
-          `已为 ${email} 准备邮件并下载 Markdown。请在邮件客户端中确认收件人、附加 .md 文件后发送。`,
-        );
-        showSendResult(
-          `已下载 ${filename} 并打开邮件客户端。请确认收件人，将 Markdown 文件添加为附件后发送。`,
-          false,
-        );
-        if (el.cardBadge) el.cardBadge.textContent = 'MAIL';
-        updateButtons();
-        showToast('邮件客户端已打开，请确认发送。', { duration: 5200 });
-      }, 280);
+      showToast('草稿已准备，请选择下方的邮件发送方式。');
     } catch {
       state.isSending = false;
       const message = '无法准备邮件，请下载 Markdown 后手动发送。';
@@ -1218,7 +1234,7 @@
 
   async function handleEmailSubmit(event) {
     event.preventDefault();
-    if (state.isSending || !state.card) return;
+    if (state.isSending || state.isGenerating || !state.configLoaded || !state.card) return;
     const email = el.email.value.trim();
     if (!isValidEmail(email)) {
       setEmailError('请输入格式正确的邮箱地址，例如 name@example.com。');
@@ -1276,7 +1292,7 @@
     } catch (error) {
       if (error instanceof ApiError && error.code === 'MAIL_NOT_CONFIGURED') {
         activateStaticMode(
-          '服务端邮件未配置，已切换为邮件客户端模式。发送时会下载 Markdown 并打开你的邮件客户端。',
+          '服务端邮件未配置，可准备邮件草稿。请下载 Markdown 并在自己的邮箱中附加后发送。',
         );
         setPhase('ready', '服务端邮件未配置，已切换为邮件客户端模式。');
         state.isSending = false;
@@ -1286,7 +1302,7 @@
       }
       const message =
         error && error.name === 'AbortError'
-          ? '邮件发送超时，请检查网络后重试。'
+          ? '邮件发送超时，暂时无法确认是否已投递。请先检查收件箱，避免重复发送。'
           : error instanceof ApiError
             ? error.message
             : '邮件发送失败。请确认网络与邮箱地址，稍后重试。';
@@ -1341,6 +1357,7 @@
     el.webmailLinks.hidden = true;
     if (el.gmailLink) el.gmailLink.href = '#';
     if (el.outlookLink) el.outlookLink.href = '#';
+    if (el.mailClientLink) el.mailClientLink.href = '#';
   }
 
   function showWebmailLinks(email, subject, body) {
@@ -1386,7 +1403,7 @@
   }
 
   async function copyMarkdown() {
-    if (!state.markdown) return;
+    if (!state.markdown || state.isDirty || state.isGenerating) return;
     let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1418,7 +1435,7 @@
   }
 
   function downloadMarkdown() {
-    if (!state.markdown || !state.card) return;
+    if (!state.markdown || !state.card || state.isDirty || state.isGenerating) return;
     const blob = new Blob([state.markdown], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -1466,11 +1483,11 @@
     el.email.addEventListener('input', () => {
       clearEmailError();
       hideWebmailLinks();
-      if (el.sendResult && !el.sendResult.hidden && state.phase === 'success') {
+      if (el.sendResult && !el.sendResult.hidden && !state.isSending) {
         el.sendResult.hidden = true;
         el.sendResult.textContent = '';
       }
-      if (state.card && (state.phase === 'error' || state.phase === 'success')) {
+      if (state.card && ['error', 'success', 'mailclient'].includes(state.phase)) {
         setPhase('ready', '修改邮箱后可直接发送卡片。');
       }
     });
@@ -1482,6 +1499,7 @@
     });
 
     document.addEventListener('visibilitychange', () => {
+      if (document.hidden && state.isStarting) state.stopRequested = true;
       if (document.hidden && state.isRecording) {
         stopRecording({
           auto: true,
@@ -1491,6 +1509,7 @@
     });
 
     window.addEventListener('pagehide', () => {
+      state.stopRequested = true;
       window.clearInterval(state.timerId);
       window.clearTimeout(state.finalizeTimer);
       window.clearTimeout(state.recognitionRestartTimer);
@@ -1504,6 +1523,11 @@
         }
       }
     });
+    window.addEventListener('beforeunload', (event) => {
+      if (!el.transcript.value.trim() && !state.card && !state.isRecording) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
   }
 
   function init() {
@@ -1514,7 +1538,7 @@
     detectCapabilities();
     setPhase('idle');
     updateButtons();
-    loadConfig();
+    state.configPromise = loadConfig();
   }
 
   if (document.readyState === 'loading') {

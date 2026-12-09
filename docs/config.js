@@ -6,5 +6,5 @@
  *   window.VOICE_CARD_API_BASE = 'https://voice-card-mail.<subdomain>.workers.dev';
  *   window.VOICE_CARD_LOCAL_CARD_ONLY = true;
  */
-window.VOICE_CARD_API_BASE = '';
-window.VOICE_CARD_LOCAL_CARD_ONLY = false;
+window.VOICE_CARD_API_BASE = 'https://voice-knowledge-cards.zhangyuanhaoqwd.workers.dev';
+window.VOICE_CARD_LOCAL_CARD_ONLY = true;
