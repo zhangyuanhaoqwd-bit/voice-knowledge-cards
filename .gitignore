@@ -1,4 +1,9 @@
 node_modules/
+worker/.dev.vars
+worker/.dev.vars.*
+!worker/.dev.vars.example
+worker/.wrangler/
+worker/dist/
 .pnpm-store/
 .env
 .env.*

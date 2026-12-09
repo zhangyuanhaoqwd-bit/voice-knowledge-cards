@@ -23,8 +23,8 @@ node --test
 本仓库当前测试结果：
 
 ```text
-tests 51
-pass 51
+tests 64
+pass 64
 fail 0
 ```
 
@@ -47,7 +47,8 @@ fail 0
 | `test/ui-contract.test.js` | HTML 中所有 JS 引用 ID、必需文案与状态、无 localStorage/sessionStorage/IndexedDB、无内联脚本/样式、无第三方静态资源、响应式 CSS、脚本可解析 |
 | `test/vercel.test.js` | Vercel 四个 Serverless 入口可调用、`vercel.json` 函数时长与静态安全头 |
 | `test/local-card.test.js` | GitHub Pages 静态版浏览器本地卡片生成、Markdown、文件名与 HTML 转义 |
-| `test/worker.test.js` | Cloudflare Worker 配置、CORS、收件邮箱校验、Resend 请求与服务端 Markdown 附件 |
+| `test/app-state.test.js` | 静态能力检测、配置超时、生成期间锁定、过期卡片导出保护、邮件草稿和转写字数限制 |
+| `test/worker.test.js` | Cloudflare Worker 配置、CORS、收件邮箱校验、Resend 请求；worker-mailer SMTP TLS 配置、服务端 Markdown 附件、连接关闭和错误脱敏 |
 
 ### 安全断言
 
@@ -84,7 +85,7 @@ node tools/capture.js
 - 注入拒绝麦克风的 `getUserMedia`，验证“权限被拒绝”的友好提示；
 - 检查水平溢出与 console error。
 
-本地实测结果（2026-12-08）：
+历史本地实测结果（2026-12-08，邮件交互已在 12-09 更新）：
 
 ```text
 desktop: innerWidth 1440, scrollWidth 1440, hero 1180
@@ -103,7 +104,7 @@ simulated email success: 拦截 /api/config 与 /api/send-email，
 
 > 真实麦克风路径无法在无头 Chrome 中完整验证：Web Speech API 通常依赖浏览器厂商服务。请按下面的手工验收在真实设备上测试。
 
-### 2.1 GitHub Pages 静态版实测
+### 2.1 GitHub Pages 静态版历史实测（2026-12-08）
 
 公开地址：
 
@@ -126,7 +127,9 @@ console: 0 errors
 STATIC_URL=https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/ node tools/static-check.js
 ```
 
-静态版限制：不经过服务端，不能使用 AI，也不能由服务器直接发信；发送依赖用户本机邮件客户端，Markdown 需手动作为附件。要服务端直达发信，请部署 `api/` 到 Vercel 并配置 Resend。
+12-09 本地构建验证：本地生成卡片、邮件草稿入口、编辑后禁用旧卡片导出并清除草稿均通过；1440 / 768 / 390 / 320px 无横向溢出。浏览器验证了下载 Blob 的 front matter、文件名和完整原文；集成浏览器没有返回下载事件，未确认磁盘文件落地。GitHub Pages 自动识别无 API 模式由单元测试覆盖，本次优化尚未发布至线上。
+
+静态版不能调用 AI 或直接发信；“准备邮件草稿”后选择邮件应用、网页邮箱或复制正文，Markdown 需自行下载并添加附件。直接发信需部署邮件后端并配置 Resend/SMTP。
 
 ---
 
@@ -162,7 +165,7 @@ STATIC_URL=https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/ node too
 - [ ] 输入合法地址并发送 → 状态“发送邮件” → “成功”。
 - [ ] 收件箱正文为卡片样式，含摘要和原始转录。
 - [ ] 附件为 `knowledge-card-YYYY-MM-DD-HHmm.md`。
-- [ ] 未配置邮件环境变量时，发送按钮禁用并显示配置说明；直接请求 API 返回 503。
+- [ ] 未配置邮件环境变量时，按钮显示“准备邮件草稿”，不会提示已投递；直接请求邮件 API 返回 503。
 - [ ] 配置错误 SMTP/Resend 凭据时，页面只显示通用“邮件发送失败”，服务端日志不包含卡片正文。
 - [ ] 连续发送超过 6 次 → 429 限流提示。
 

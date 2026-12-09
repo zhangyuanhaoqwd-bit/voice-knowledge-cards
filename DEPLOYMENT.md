@@ -2,6 +2,12 @@
 
 目标：部署后得到一个**公开 HTTPS 链接**，任何人打开即可录音、转写、生成卡片并发送邮件，无需登录。
 
+## worker-mailer SMTP 方案（新增）
+
+已将 [worker-mailer](https://github.com/zou-yu/worker-mailer) 接入现有 Worker。可使用提供商支持的邮箱 SMTP 授权码直发正文和 Markdown 附件，无需 Resend。此适配使用 465 端口直接 TLS；安装依赖、打包、部署和 Secret 配置见 [Worker 说明](worker/README.md)。不能把带 npm 依赖的未打包源码直接粘贴到 Dashboard。
+
+SMTP 适配已部署到现有 Worker：`https://voice-knowledge-cards.zhangyuanhaoqwd.workers.dev`。公开前端已连接此地址；配置接口返回 `mailConfigured:true`，真实试发及用户收件确认通过。Cloudflare 旧自动构建会将项目根目录误部署为静态资源，现已暂停该自动构建；不要直接重新启用，详见 [状态说明](STATUS.md#自动构建边界)。
+
 推荐路径：
 
 - **GitHub Pages 静态页面 + Cloudflare Worker 邮件 API（无需信用卡，推荐）**
@@ -25,7 +31,7 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 
 - 浏览器本地生成卡片（`public/local-card.js`）；
 - Markdown 下载；
-- 邮件客户端发送：点击后下载 `.md` 并打开系统邮件 App，正文包含卡片摘要与转录节选，手动附加文件即可真实收件；
+- 邮件草稿：选择邮件应用、Gmail、Outlook 或复制正文；自行下载 `.md` 并在邮箱中附加、发送，本站无法确认投递；
 - 无需任何后端、账号或支付方式。
 
 更新静态版：
@@ -141,7 +147,7 @@ AI_MODEL=gpt-4o-mini
    ```
 4. 企业邮箱 / 自建 SMTP 按服务商提供的 host、port、TLS 方式填写。`SMTP_SECURE=true` 通常对应 465 端口；587 端口通常为 `false` 并走 STARTTLS。
 
-不配置邮件时，页面仍然可以录音、转写、生成和下载 Markdown，但发送按钮会禁用并显示配置提示；即使绕过前端，后端也会返回 `503 MAIL_NOT_CONFIGURED`。
+不配置邮件时，页面仍可录音、转写、生成和下载 Markdown，邮件按钮显示“准备邮件草稿”；直发 API 返回 `503 MAIL_NOT_CONFIGURED`。
 
 ---
 
@@ -401,7 +407,7 @@ curl -I https://<你的域名>/
 | 发送返回“邮件发送失败” | 发件域名未验证、SMTP 认证失败、收件方拒收、额度耗尽 | 查看服务端日志中的 provider status/code；检查 SPF/DKIM、API Key、垃圾箱 |
 | 所有访客很快触发限流 | `TRUST_PROXY` 未开，所有人共享代理 IP | 设置 `TRUST_PROXY=true` 并重启 |
 | AI 返回慢 / 超时 | 供应商网络或额度 | 检查日志；服务会自动降级本地整理 |
-| 发送按钮显示“用邮件客户端发送” | 当前是静态版，或服务端未配置邮件 | 正常降级；如需服务器直达发信，配置 Resend/SMTP 后部署服务端版本 |
+| 按钮显示“准备邮件草稿” | 当前是静态版，或服务端未配置邮件 | 需在自己的邮箱中手动发送；直接投递需要部署邮件后端并配置 Resend/SMTP |
 
 ---
 
@@ -430,7 +436,7 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 ```
 
 - GitHub Pages 静态版：无需登录、无需银行卡，任何人可访问；
-- 邮件通过用户本机客户端真实发送，Markdown 附件自动下载；
+- 邮件草稿需在用户自己的邮箱中发送，Markdown 附件需自行下载并添加；
 - 服务端直达发信（Resend/SMTP）需要 Vercel/自有服务器 + 对应凭据。
 
 如果选择 Docker/VPS，则公开链接是你配置的 HTTPS 域名。

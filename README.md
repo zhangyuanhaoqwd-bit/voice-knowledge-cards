@@ -4,7 +4,7 @@
 
 ### <https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/>
 
-> 这是 **GitHub Pages 静态公开版**：录音、转写、卡片和 Markdown 全部在浏览器内完成；点击发送会下载 Markdown 附件并打开用户自己的邮件客户端，收件人可真实收到邮件正文。完整服务端版本（Resend 直达发送）仍保留在 `server.js` / `api/` 中。
+> 当前使用 **GitHub Pages 页面 + Cloudflare Worker 邮件服务**：卡片与 Markdown 在浏览器生成，点击发送后由邮箱服务直接投递中文正文和 Markdown 附件。SMTP 已完成真实试发，用户确认收件正常。连接失败时保留邮件草稿入口。最新核查见 [STATUS.md](STATUS.md)。
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards) [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards)
 
@@ -25,7 +25,7 @@
 - **结构化知识卡片**：标题、摘要要点、原始转录、录制时间、时区、时长、标签。
 - **AI 整理**：后端支持任意 OpenAI Chat Completions 兼容服务（默认示例为 DeepSeek）；未配置或调用失败时自动降级为本地抽取式整理。
 - **标准 Markdown**：带 YAML front matter，可直接保存为 `.md` 到 Obsidian、Logseq、Notion 导入目录等知识库。
-- **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP，点击后直接投递；GitHub Pages 静态模式会下载 Markdown 附件并打开用户本机邮件客户端，正文已包含卡片内容。
+- **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP；静态模式准备邮件草稿，提供邮件应用、Gmail、Outlook 入口和复制正文，Markdown 需自行下载并附加。
 - **双运行模式**：`server.js` 完整后端；`docs/` 为无需服务器的 GitHub Pages 静态版，自动降级为浏览器本地卡片。
 - **异常分支**：麦克风拒绝、无转写内容、邮箱格式错误、邮件服务未配置、发送失败都有中文提示。
 - **响应式与可访问性**：桌面双栏 / 移动端单栏，键盘焦点、`aria-live` 状态播报、减少动态效果偏好。
@@ -76,10 +76,10 @@ voice-knowledge-cards/
 │  ├─ ai.js               # OpenAI 兼容 AI 调用与本地降级
 │  └─ email.js            # Resend / SMTP、邮箱校验
 ├─ api/                   # Vercel Serverless 入口（card/config/send-email/health）
-├─ worker/                # Cloudflare Worker + Resend 直达邮件 API
+├─ worker/                # Cloudflare Worker + worker-mailer SMTP / Resend 邮件 API
 ├─ docs/                  # GitHub Pages 静态构建产物（已上线）
 ├─ public/local-card.js   # 无后端时的浏览器本地卡片/摘要生成器
-├─ test/                  # Node 内置测试（51 项）
+├─ test/                  # Node 内置测试
 ├─ tools/capture.js       # 可选的 Chrome DevTools 视觉/交互验证脚本
 ├─ tools/static-check.js  # GitHub Pages 静态模式浏览器验证
 ├─ server.js              # Express 服务与安全中间件
@@ -108,7 +108,7 @@ npm start
 
 > 麦克风在 `localhost` 可直接使用；通过 IP 或线上域名访问必须使用 HTTPS（浏览器安全限制）。
 >
-> 不配置 AI 也能完整使用，只是卡片摘要质量会降级为本地抽取。不配置服务端邮件时，会自动切换为“下载 Markdown + 打开本机邮件客户端”的发送方式。
+> 不配置 AI 时使用本地抽取式整理。不配置服务端邮件时，可以准备邮件草稿，自行下载 Markdown 并在邮箱中附加、发送。
 
 ## 环境变量
 
@@ -251,7 +251,7 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 
 ## 测试与部署
 
-- 自动化测试：`npm test`（本仓库 51 项测试全部通过）。
+- 自动化测试：`npm test`（2026-12-09：64 项测试通过；邮件供应商为模拟验证，未做真实收件验收）。
 - 详细测试清单、浏览器兼容性验证与已知限制见 [TESTING.md](TESTING.md)。
 - GitHub Pages / Vercel / Render / Docker / VPS 部署与故障排查见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
@@ -265,14 +265,16 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 
 - 无需登录、无需银行卡、手机/电脑通用；
 - 录音、转写、卡片、Markdown 均在浏览器内完成，不依赖服务器；
-- 点击发送后下载 `knowledge-card-*.md`，并打开本机邮件客户端；邮件正文包含卡片摘要与转录节选，手动附加下载的 `.md` 即可真实发送。
+- 点击“准备邮件草稿”后，选择邮件应用、Gmail、Outlook 或复制正文；自行下载 `knowledge-card-*.md` 并附加后发送。草稿正文包含摘要与转录节选，完整原文在 Markdown 中。
 - 静态版没有 AI 与服务器直发，因此卡片标注“本地抽取整理”。
 
 ### 可选：Cloudflare Worker 直达发信（推荐，无需信用卡）
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/tree/main/worker)
 
-`worker/` 是独立的 Resend 邮件 API：
+`worker/` 支持 worker-mailer SMTP 和 Resend 两种发信方式。SMTP 模式可使用已有邮箱的应用授权码，无需 Resend；安装、构建、Secret 配置和部署步骤见 [Worker 说明](worker/README.md)。本地前端已指向已发现的 Worker 地址，但该服务尚未配置发信凭据。
+
+以下为 Resend 模式：
 
 1. 点击上面的 Deploy to Cloudflare，或打开 [配置辅助页](https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/setup.html) 按步骤操作；
 2. 填写 `RESEND_API_KEY`、`MAIL_FROM`、`ALLOWED_ORIGIN`；
