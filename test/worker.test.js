@@ -9,6 +9,117 @@ async function loadWorker() {
   return (await import('../worker/src/index.js')).default;
 }
 
+function smtpEnv(overrides = {}) {
+  return env({
+    MAIL_PROVIDER: 'smtp', SMTP_HOST: 'smtp.example.com', SMTP_PORT: '465',
+    SMTP_USER: 'sender@example.com', SMTP_PASS: 'test-app-password',
+    MAIL_FROM: '知识卡片 <sender@example.com>', ...overrides,
+  });
+}
+
+function smtpRequest(overrides = {}) {
+  return request('/api/send-email', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      to: 'recipient@example.com',
+      card: {
+        title: 'SMTP 知识卡片', summaryPoints: ['原始要点'],
+        transcript: '完整的中文原始转录，用于验证 SMTP 附件。',
+        recordedAt: '2026-12-08T12:00:00.000Z', timeZone: 'Asia/Shanghai',
+        durationSeconds: 30,
+      },
+      ...overrides,
+    }),
+  });
+}
+
+test('SMTP readiness exposes no account, host or authorization code', async () => {
+  const worker = await loadWorker();
+  const data = await (await worker.fetch(request('/api/config'), smtpEnv())).json();
+  assert.equal(data.mailConfigured, true);
+  assert.equal(data.mailProvider, 'smtp');
+  assert.equal(data.localCardOnly, true);
+  for (const value of ['sender@example.com', 'smtp.example.com', 'test-app-password']) {
+    assert.equal(JSON.stringify(data).includes(value), false);
+  }
+});
+
+test('SMTP rejects incomplete credentials, plaintext, blocked ports and invalid sender headers', async () => {
+  const worker = await loadWorker();
+  for (const override of [
+    { SMTP_PASS: '' }, { SMTP_USER: '' }, { SMTP_PORT: '25' },
+    { SMTP_PORT: '587' }, { SMTP_SECURE: 'false' },
+    { MAIL_FROM: 'sender@example.com\r\nBcc: other@example.com' },
+  ]) {
+    const response = await worker.fetch(smtpRequest(), smtpEnv(override));
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, 'MAIL_NOT_CONFIGURED');
+  }
+});
+
+test('worker-mailer gets a TLS connection and server-generated UTF-8 Markdown attachment', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  let capturedConfig, capturedEmail, closed = false;
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async config => {
+      capturedConfig = config;
+      return { send: async email => { capturedEmail = email; }, close: async () => { closed = true; } };
+    },
+  } }) });
+  const response = await worker.fetch(smtpRequest({ markdown: 'client-forged-attachment' }), smtpEnv());
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).provider, 'smtp');
+  assert.equal(capturedConfig.host, 'smtp.example.com');
+  assert.equal(capturedConfig.secure, true);
+  assert.equal(capturedConfig.startTls, false);
+  assert.equal(capturedConfig.port, 465);
+  assert.equal(capturedConfig.credentials.password, 'test-app-password');
+  assert.equal(capturedConfig.logLevel, 4);
+  assert.deepEqual(capturedEmail.from, { email: 'sender@example.com', name: '知识卡片' });
+  assert.equal(capturedEmail.to, 'recipient@example.com');
+  assert.match(capturedEmail.text, /完整的中文原始转录/);
+  assert.match(capturedEmail.html, /原始转录/);
+  assert.equal(capturedEmail.attachments[0].mimeType, 'text/markdown; charset=utf-8');
+  const markdown = Buffer.from(capturedEmail.attachments[0].content, 'base64').toString('utf8');
+  assert.match(markdown, /^---\n/);
+  assert.match(markdown, /完整的中文原始转录/);
+  assert.equal(markdown.includes('client-forged-attachment'), false);
+  assert.equal(closed, true);
+});
+
+test('SMTP sending failures close the connection and do not expose provider errors', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  let closed = false;
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async () => ({
+      send: async () => { throw new Error('private-account secret-app-password'); },
+      close: async () => { closed = true; },
+    }),
+  } }) });
+  const response = await worker.fetch(smtpRequest(), smtpEnv());
+  assert.equal(response.status, 502);
+  assert.equal(closed, true);
+  const text = await response.text();
+  assert.equal(text.includes('secret-app-password'), false);
+  assert.equal(text.includes('private-account'), false);
+});
+
+test('SMTP QUIT failure does not report a successfully accepted email as failed', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async () => ({ send: async () => {}, close: async () => { throw new Error('QUIT failed'); } }),
+  } }) });
+  assert.equal((await worker.fetch(smtpRequest(), smtpEnv())).status, 200);
+});
+
+test('an explicitly selected SMTP provider never silently switches to Resend', async () => {
+  const worker = await loadWorker();
+  const response = await worker.fetch(request('/api/config'), smtpEnv({ SMTP_PASS: '', RESEND_API_KEY: 're_test' }));
+  const data = await response.json();
+  assert.equal(data.mailConfigured, false);
+  assert.equal(data.mailProvider, null);
+});
+
 function env(overrides = {}) {
   return {
     ALLOWED_ORIGIN: ORIGIN,
