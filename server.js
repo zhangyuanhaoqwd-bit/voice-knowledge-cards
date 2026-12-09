@@ -23,7 +23,8 @@ const {
   sendKnowledgeCardEmail: defaultSendEmail,
 } = require('./lib/email');
 
-const DEFAULT_MAX_RECORDING_SECONDS = 15 * 60;
+const { validateCards } = require('./lib/card-package.cjs');
+const DEFAULT_MAX_RECORDING_SECONDS = 60 * 60;
 
 function createRateLimiter({ windowMs, max, message }) {
   const buckets = new Map();
@@ -147,6 +148,9 @@ function createApp(options = {}) {
       aiConfigured: ai.configured,
       aiModel: ai.model,
       maxRecordingSeconds: DEFAULT_MAX_RECORDING_SECONDS,
+      segmentSeconds: 900,
+      maxStoredRecords: 5,
+      cardPackageVersion: 1,
       limits: {
         transcriptChars: MAX_TRANSCRIPT_CHARS,
       },
@@ -227,8 +231,9 @@ function createApp(options = {}) {
         return friendlyError(res, 422, 'INVALID_EMAIL', '邮箱格式不正确，请检查后重试。');
       }
 
-      const card = validateCardForEmail(body.card);
-      if (!card) {
+      const cards = body.cards === undefined ? undefined : validateCards(body.cards);
+      const card = cards === undefined ? validateCardForEmail(body.card) : null;
+      if (!card && !cards) {
         return friendlyError(
           res,
           422,
@@ -237,7 +242,7 @@ function createApp(options = {}) {
         );
       }
 
-      const result = await sendEmail({ to, card, env });
+      const result = await sendEmail({ to, card, cards, env });
       return res.json({
         ok: true,
         provider: result.provider,

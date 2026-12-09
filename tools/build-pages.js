@@ -11,6 +11,7 @@ const files = [
   'styles.css',
   'app.js',
   'local-card.js',
+  'record-store.js',
   'config.js',
   'setup.html',
   'setup.js',

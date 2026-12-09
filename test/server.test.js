@@ -60,8 +60,8 @@ before(async () => {
         model: null,
       };
     },
-    sendEmail: async ({ to, card }) => {
-      lastMailRequest = { to, card };
+    sendEmail: async ({ to, card, cards }) => {
+      lastMailRequest = { to, card, cards };
       return { provider: 'test', id: 'message-1' };
     },
   });
@@ -84,7 +84,7 @@ test('health and config endpoints expose no secrets or hardcoded mail address', 
   assert.equal(config.data.appName, '录音转知识卡片工具');
   assert.equal(config.data.mailConfigured, false);
   assert.equal(config.data.aiConfigured, false);
-  assert.equal(config.data.maxRecordingSeconds, 900);
+  assert.equal(config.data.maxRecordingSeconds, 3600);
   assert.equal(JSON.stringify(config.data).includes('@'), false);
 });
 
@@ -257,4 +257,12 @@ test('card API returns a generic error when generation throws', async () => {
   } finally {
     await close(server);
   }
+});
+
+test('email API accepts up to five summary-only cards and strips original transcripts', async () => {
+  const cards = Array.from({ length: 5 }, (_, i) => ({ title: `文档${i}`, summaryPoints: ['摘要'], transcript: 'PRIVATE' }));
+  const result = await jsonRequest(mockBase, '/api/send-email', { to: 'test@example.com', cards });
+  assert.equal(result.response.status, 200); assert.equal(lastMailRequest.cards.length, 5); assert.equal(lastMailRequest.cards[0].transcript, undefined);
+  const invalid = await jsonRequest(mockBase, '/api/send-email', { to: 'test@example.com', cards: cards.concat(cards[0]) });
+  assert.equal(invalid.response.status, 422);
 });

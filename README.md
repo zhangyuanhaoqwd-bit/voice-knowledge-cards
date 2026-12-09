@@ -16,16 +16,18 @@
 >
 > 服务端版本部署时填写 `MAIL_FROM` 和 `RESEND_API_KEY` 即可启用 Resend 直达发信。
 
-前端是原生 HTML + CSS + JavaScript，后端是一个轻量的 Node.js / Express 转发服务。没有数据库，不保存音频，不在浏览器做持久化存储。
+前端是原生 HTML + CSS + JavaScript，后端是一个轻量的 Node.js / Express 转发服务。没有服务器数据库，不保存音频；当前设备浏览器最多持久保存 5 条转写与卡片。
 
 ## 功能
 
-- **开始 / 结束录制**：只在用户点击后申请麦克风；页面切到后台、关闭标签页或超过 15 分钟会自动结束。
+- **开始 / 结束录制**：只在用户点击后申请麦克风；最长 1 小时，每 15 分钟自动拆分转写文档并添加序号；页面切到后台、关闭标签页或达到 1 小时会结束。
+- **本机存储**：最多 5 条转写与卡片，刷新可恢复；第 6 条保存前询问发送后清空或直接清空，也可取消保留。
+- **知识卡片打包**：最多 5 张卡片合为一封邮件和 ZIP 附件，仅含标题、摘要、标签与时间，不含原始转写；成功后清空存储及当前文档，失败或超时保留。
 - **浏览器实时转写**：优先使用 Web Speech API（`SpeechRecognition` / `webkitSpeechRecognition`）。
 - **结构化知识卡片**：标题、摘要要点、原始转录、录制时间、时区、时长、标签。
 - **AI 整理**：后端支持任意 OpenAI Chat Completions 兼容服务（默认示例为 DeepSeek）；未配置或调用失败时自动降级为本地抽取式整理。
 - **标准 Markdown**：带 YAML front matter，可直接保存为 `.md` 到 Obsidian、Logseq、Notion 导入目录等知识库。
-- **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP；静态模式准备邮件草稿，提供邮件应用、Gmail、Outlook 入口和复制正文，Markdown 需自行下载并附加。
+- **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP；静态模式只准备知识卡片摘要草稿，提供邮件应用、Gmail、Outlook 入口和复制正文；草稿不视为已送达，不清空本机记录。
 - **双运行模式**：`server.js` 完整后端；`docs/` 为无需服务器的 GitHub Pages 静态版，自动降级为浏览器本地卡片。
 - **异常分支**：麦克风拒绝、无转写内容、邮箱格式错误、邮件服务未配置、发送失败都有中文提示。
 - **响应式与可访问性**：桌面双栏 / 移动端单栏，键盘焦点、`aria-live` 状态播报、减少动态效果偏好。
@@ -57,7 +59,7 @@
 - 音频不会发送到本应用后端。
 - 转写文本只在用户结束录制后（自动）生成卡片时发送到本应用后端；若配置了 AI，后端再转发给所配置的模型服务。
 - 邮件内容只在用户点击发送时提交给本应用后端，并由配置的邮件服务投递。
-- 浏览器不使用 `localStorage`、`sessionStorage` 或 `IndexedDB`，刷新即清空。
+- 浏览器使用 `localStorage` 保存最多 5 条记录（不存音频），仅当前设备及当前站点可见；清除浏览器数据会删除。存储失败或多标签页内容冲突时停止覆盖并提示。
 - **GitHub Pages 静态模式**不发送转写、不调用后端，卡片在浏览器用 `public/local-card.js` 本地生成。
 - 页面设置 `noindex, nofollow` 并禁用 robots 抓取，避免公开链接被搜索引擎收录；链接仍可被任何拿到网址的人访问。
 
@@ -170,6 +172,12 @@ SMTP_PASS=your-app-password
 
 Gmail 需要开启两步验证并生成“应用专用密码”，不要填写账号登录密码。生产环境建议使用自有域名邮箱或 Resend。
 
+## 新功能的发布边界
+
+一小时录制、五条存储及知识卡片 ZIP 打包已实现并通过 83 项测试。用户已确认发布，新版邮件 Worker 使用版本 `ffd41e15-5a74-4b15-819c-e7e90a291eeb`，本次提交同步 GitHub Pages 静态产物。后续更新需先部署 `worker/` 邮件接口，再发布前端；前端通过 `cardPackageVersion: 1` 检查接口能力。不要在仓库根目录执行 Worker 自动部署，以免静态站覆盖邮件服务。
+
+本地验收：`node tools/preview-server.js`，打开 <http://localhost:4174/review> 或手机预览 <http://localhost:4174/review?device=mobile>。本地默认不真实发邮件；打包的成功、失败和清理逻辑通过模拟接口验证。
+
 ## API
 
 ### `GET /api/config`
@@ -183,7 +191,10 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
   "mailProvider": "resend",
   "aiConfigured": true,
   "aiModel": "deepseek-chat",
-  "maxRecordingSeconds": 900
+  "maxRecordingSeconds": 3600,
+  "segmentSeconds": 900,
+  "maxStoredRecords": 5,
+  "cardPackageVersion": 1
 }
 ```
 
@@ -206,11 +217,11 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 ```json
 {
   "to": "person@example.com",
-  "card": { "title": "...", "summaryPoints": [], "transcript": "...", "...": "..." }
+  "cards": [{ "title": "知识卡片-01", "summaryPoints": ["知识要点"], "tags": [], "timeLabel": "录制时间", "durationSeconds": 900 }]
 }
 ```
 
-服务端会重新校验和归一化卡片，并在服务端生成邮件 HTML 与 Markdown 附件，不信任客户端提供的附件内容。
+新版支持 1–5 张知识卡片，服务端校验后生成正文及包含编号 Markdown 文件的 ZIP 附件，忽略原始转写字段，不信任客户端提供的附件内容。保留旧版 `{to, card}` 协议用于兼容旧页面；新版页面只调用摘要卡片协议。
 
 ### `GET /api/health`
 
@@ -220,7 +231,7 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 
 - **录音只在点击后开始**；`visibilitychange` / `pagehide` 会停止麦克风和识别。
 - `getUserMedia` 仅用于电平可视化和录音状态；不使用 `MediaRecorder`，不生成或上传音频文件。
-- 浏览器不使用任何持久化 web storage；卡片和 Markdown 只在内存中。
+- 浏览器使用 localStorage 保存最多五条转写文档及知识卡片；刷新后保留。成功打包发送或主动清空后删除这些记录。不同设备、浏览器与网站地址不共享存储。
 - 后端无数据库、无文件写入；邮件附件在请求内生成。
 - 所有卡片内容在插入页面前使用 `textContent`；邮件和 Markdown 均转义用户文本。
 - 请求体限制 120 KB、转录限制 30,000 字、AI 超时 45 秒、邮件超时 30 秒。
@@ -272,7 +283,7 @@ https://zhangyuanhaoqwd-bit.github.io/voice-knowledge-cards/
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/tree/main/worker)
 
-`worker/` 支持 worker-mailer SMTP 和 Resend 两种发信方式。SMTP 模式可使用已有邮箱的应用授权码，无需 Resend；安装、构建、Secret 配置和部署步骤见 [Worker 说明](worker/README.md)。本地前端已指向已发现的 Worker 地址，但该服务尚未配置发信凭据。
+`worker/` 支持 worker-mailer SMTP 和 Resend 两种发信方式。SMTP 模式可使用已有邮箱的应用授权码，无需 Resend；安装、构建、Secret 配置和部署步骤见 [Worker 说明](worker/README.md)。当前线上服务已配置 163 SMTP 并完成既有邮件的真实收件验收；新版 ZIP 打包接口已部署，收件验证进度见 [项目状态](STATUS.md)。
 
 以下为 Resend 模式：
 

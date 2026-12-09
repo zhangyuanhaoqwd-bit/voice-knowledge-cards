@@ -233,3 +233,28 @@ test('Worker sends a Resend request with a server-built Markdown attachment', as
     globalThis.fetch = originalFetch;
   }
 });
+
+test('Worker sends five summary cards as one ZIP email without original transcripts', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  let payload, closed = false;
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async () => ({ send: async value => { payload = value; }, close: async () => { closed = true; } }),
+  } }) });
+  const cards = Array.from({ length: 5 }, (_, i) => ({ title: `文档 - 0${i + 1}`, summaryPoints: ['中文要点'], transcript: 'PRIVATE-RAW-TEXT', tags: [] }));
+  const response = await worker.fetch(smtpRequest({ cards, card: undefined }), smtpEnv());
+  assert.equal(response.status, 200); assert.equal(closed, true); assert.match(payload.subject, /5 张/);
+  assert.equal(payload.attachments.length, 1); assert.equal(payload.attachments[0].mimeType, 'application/zip');
+  const bytes = Buffer.from(payload.attachments[0].content, 'base64'); assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+  assert.doesNotMatch(bytes.toString('utf8'), /PRIVATE-RAW-TEXT/); assert.doesNotMatch(payload.text, /PRIVATE-RAW-TEXT/);
+  const config = await (await worker.fetch(request('/api/config'), smtpEnv())).json();
+  assert.equal(config.cardPackageVersion, 1); assert.equal(config.maxRecordingSeconds, 3600);
+});
+
+test('Worker rejects a sixth card and invalid members before connecting SMTP', async () => {
+  const { createWorker } = await import('../worker/src/index.js'); let connects = 0;
+  const worker = createWorker({ loadMailer: async () => { connects++; throw new Error('should not connect'); } });
+  for (const cards of [[], Array(6).fill({ title: 'a', summaryPoints: ['b'] }), [{ title: '空摘要', summaryPoints: [] }]]) {
+    const response = await worker.fetch(smtpRequest({ cards, card: undefined }), smtpEnv()); assert.equal(response.status, 422);
+  }
+  assert.equal(connects, 0);
+});

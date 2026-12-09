@@ -1,0 +1,28 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { validateCards, buildPackage, crc32 } = require('../lib/card-package.cjs');
+const raw = { title: '中文知识卡片', summaryPoints: ['第一条摘要', '<script>不可执行</script>'], transcript: 'PRIVATE-TRANSCRIPT', tags: ['知识'], recordedAtLabel: '2026年12月9日', durationSeconds: 9999 };
+function unzip(bytes) {
+  const buffer = Buffer.from(bytes), result = []; let offset = 0;
+  while (buffer.readUInt32LE(offset) === 0x04034b50) {
+    const crc = buffer.readUInt32LE(offset + 14), size = buffer.readUInt32LE(offset + 18), nameLen = buffer.readUInt16LE(offset + 26), extraLen = buffer.readUInt16LE(offset + 28);
+    const filename = buffer.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
+    const data = buffer.subarray(offset + 30 + nameLen + extraLen, offset + 30 + nameLen + extraLen + size);
+    assert.equal(crc32(data), crc); result.push({ filename, text: data.toString('utf8') });
+    offset += 30 + nameLen + extraLen + size;
+  }
+  assert.equal(buffer.readUInt32LE(offset), 0x02014b50);
+  const end = buffer.length - 22; assert.equal(buffer.readUInt32LE(end), 0x06054b50); assert.equal(buffer.readUInt16LE(end + 10), result.length); assert.equal(buffer.readUInt32LE(end + 16), offset);
+  return result;
+}
+test('package accepts 1–5 summary-only cards and rejects empty, sixth or invalid cards', () => {
+  assert.equal(validateCards([]), null); assert.equal(validateCards(Array(6).fill(raw)), null); assert.equal(validateCards([{}, raw]), null);
+  const cards = validateCards([raw]); assert.ok(cards); assert.equal(cards[0].durationSeconds, 900); assert.equal(cards[0].transcript, undefined);
+});
+test('valid ZIP contains five numbered UTF-8 Markdown files and no original transcript', () => {
+  const cards = validateCards(Array.from({ length: 5 }, (_, i) => ({ ...raw, title: `文档 - 0${i + 1}` })));
+  const payload = buildPackage(cards); const entries = unzip(payload.bytes);
+  assert.equal(entries.length, 5); entries.forEach((entry, i) => { assert.equal(entry.filename, `knowledge-card-0${i + 1}.md`); assert.match(entry.text, /第一条摘要/); assert.doesNotMatch(entry.text, /PRIVATE-TRANSCRIPT|<script>/); });
+  assert.doesNotMatch(payload.html, /<script>/); assert.doesNotMatch(payload.text, /PRIVATE-TRANSCRIPT/); assert.match(payload.subject, /5 张/);
+});

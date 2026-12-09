@@ -53,8 +53,8 @@ test('all required status labels are present and announced accessibly', () => {
   assert.match(html, /role="alert"/);
 });
 
-test('the front end has no persistent browser storage or silent media capture', () => {
-  assert.equal(/\blocalStorage\b/.test(app), false);
+test('the front end stores records locally without silent media capture', () => {
+  assert.equal(/\blocalStorage\b/.test(app), true);
   assert.equal(/\bsessionStorage\b/.test(app), false);
   assert.equal(/\bindexedDB\b/.test(app), false);
   assert.equal(/\bdocument\.cookie\b/.test(app), false);
@@ -86,8 +86,8 @@ test('the public shell uses no inline scripts, inline styles, or third-party ass
 });
 
 test('the stylesheet includes a mobile layout and reduced-motion support', () => {
-  assert.match(css, /@media \(max-width: 760px\)/);
-  assert.match(css, /@media \(max-width: 430px\)/);
+  assert.match(css, /@media \(max-width: 900px\)/);
+  assert.match(css, /@media \(max-width: 640px\)/);
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /\.clipboard-helper/);
 });
@@ -98,10 +98,10 @@ test('the browser script parses as JavaScript', () => {
 
 test('the privacy and compatibility limitations are stated on the page', () => {
   assert.match(html, /不会后台录音/);
-  assert.match(html, /不使用 localStorage/);
+  assert.match(html, /本机保存，最多五条/);
   assert.match(html, /音频不由本站保存/);
   assert.match(html, /环境噪音/);
   assert.match(html, /Chrome \/ Edge \/ Safari/);
-  assert.match(html, /HTTPS/);
+  assert.match(app, /HTTPS/);
   assert.match(html, /AI 与邮件/);
 });

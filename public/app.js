@@ -2,7 +2,8 @@
 'use strict';
 
 (() => {
-  const MAX_RECORDING_SECONDS = 15 * 60;
+  const MAX_RECORDING_SECONDS = 60 * 60;
+  const Records = window.VoiceRecordStore;
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
@@ -74,6 +75,15 @@
 
   const state = {
     phase: 'idle',
+    store: null,
+    activeId: null,
+    documentName: '',
+    segments: null,
+    sessionName: '',
+    pendingRecord: null,
+    capacityResolve: null,
+    packageSupported: false,
+    storageBlocked: false,
     canRecord: false,
     supportIssue: '',
     isStarting: false,
@@ -165,6 +175,9 @@
       'copy-mail',
       'mail-config-note',
       'toast',
+      'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
+      'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
+      'capacity-send', 'capacity-discard', 'capacity-cancel',
     ];
     for (const id of ids) {
       el[toCamel(id)] = document.getElementById(id);
@@ -291,6 +304,7 @@
             : '发送到邮箱';
       }
     }
+    updateLibraryButtons();
     for (const button of [el.copyMd, el.downloadMd]) {
       if (button) button.disabled = !state.card || busy || state.isDirty;
     }
@@ -419,13 +433,14 @@
       }
       state.configLoaded = true;
       state.mailConfigured = Boolean(data.mailConfigured);
+      state.packageSupported = data.cardPackageVersion === 1;
       state.aiConfigured = Boolean(data.aiConfigured);
       state.localCardOnly = Boolean(data.localCardOnly) || state.localCardOnly;
       state.staticMode = false;
       if (el.mailConfigNote) {
         if (!state.mailConfigured) {
           el.mailConfigNote.textContent =
-            '服务端邮件未配置。可以准备邮件草稿，下载 Markdown 后在自己的邮箱中附加并发送。';
+            '当前邮件直发尚不可用。可以准备知识卡片摘要草稿；打包发送需新版邮件服务，记录会保留。';
         }
         el.mailConfigNote.hidden = state.mailConfigured;
       }
@@ -441,10 +456,9 @@
 
   async function startRecording() {
     if (!state.canRecord || state.isRecording || state.isStarting) return;
-    if (state.card || el.transcript.value.trim()) {
-      const ok = window.confirm('开始新的录制会清空当前转写和知识卡片，是否继续？');
-      if (!ok) return;
-    }
+    if (state.storageBlocked || state.pendingRecord || state.capacityResolve) return;
+    if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
+    if (state.store && state.store.list().length >= 5 && !(await requestCapacity())) return;
 
     resetSession({ preserveEmail: true, keepSupportNotice: true });
     state.isStarting = true;
@@ -494,6 +508,9 @@
     state.recordedAt = new Date(state.startedAt).toISOString();
     state.finalTranscript = '';
     state.interimTranscript = '';
+    state.sessionName = makeDocumentName();
+    state.documentName = `${state.sessionName} - 01`;
+    state.segments = Records ? Records.createSegments(state.startedAt, archiveSegment) : null;
     el.transcript.value = '';
     updateCharCount();
     hideBrowserNote();
@@ -578,7 +595,10 @@
 
   function appendFinalTranscript(text) {
     if (!text) return;
-    state.finalTranscript = joinSpeech(state.finalTranscript, text);
+    if (state.segments) {
+      state.segments.append(text, Date.now());
+      state.finalTranscript = state.segments.text;
+    } else state.finalTranscript = joinSpeech(state.finalTranscript, text);
   }
 
   function joinSpeech(existing, addition) {
@@ -597,7 +617,7 @@
     }
     if (state.isRecording) {
       el.transcript.scrollTop = el.transcript.scrollHeight;
-      if (mixed.length >= MAX_TRANSCRIPT_CHARS) {
+      if (mixed.length >= MAX_TRANSCRIPT_CHARS && !state.segments) {
         state.finalTranscript = mixed;
         state.interimTranscript = '';
         stopRecording({ auto: true, reason: '已达到 30,000 字上限，已自动结束并保留转写。' });
@@ -668,10 +688,15 @@
       if (!state.startedAt) return;
       const elapsed = Math.floor((Date.now() - state.startedAt) / 1000);
       updateTimerDisplay(elapsed);
+      if (state.segments) {
+        state.segments.advance(Date.now());
+        state.finalTranscript = state.segments.text;
+        renderTranscript();
+      }
       if (elapsed >= MAX_RECORDING_SECONDS) {
         stopRecording({
           auto: true,
-          reason: '已达到 15 分钟单次录制上限，已自动结束录制。',
+          reason: '已达到 1 小时录制上限，已自动结束，分段文档已保存。',
         });
       }
     }, 250);
@@ -777,7 +802,7 @@
     state.isRecording = false;
     state.isFinalizing = true;
     state.durationSeconds = state.startedAt
-      ? Math.max(1, Math.round((Date.now() - state.startedAt) / 1000))
+      ? Math.min(MAX_RECORDING_SECONDS, Math.max(1, Math.round((Date.now() - state.startedAt) / 1000)))
       : 0;
     updateTimerDisplay(state.durationSeconds);
     updateButtons();
@@ -820,6 +845,18 @@
         // Recognition may already be closed.
       }
       state.recognition = null;
+    }
+    if (state.segments) {
+      state.segments.finish(Date.now(), state.interimTranscript);
+      state.segments = null;
+      state.interimTranscript = '';
+      const latest = state.pendingRecord || (state.store && state.store.list().at(-1));
+      if (latest && latest.sessionName === state.sessionName) loadRecord(latest);
+      state.stopRequested = false;
+      if (state.pendingRecord) { resolvePendingRecord(); return; }
+      setPhase(errorMessage ? 'error' : 'ready', errorMessage || '录制已结束，各段转写和知识卡片已保存到存储空间。');
+      updateButtons();
+      return;
     }
     state.finalTranscript = el.transcript.value.trim();
     state.interimTranscript = '';
@@ -880,6 +917,9 @@
     state.stopRequested = false;
     state.recognitionFatalError = '';
     state.startedAt = null;
+    state.activeId = null;
+    state.documentName = '';
+    state.segments = null;
     state.recordedAt = null;
     state.durationSeconds = 0;
     state.finalTranscript = '';
@@ -943,8 +983,9 @@
 
   function commitGeneratedCard(card, markdown, options = {}) {
     const { notice = '', automatic = false } = options;
+    if (state.documentName) card.title = numberedCardTitle(card.title, state.documentName);
     state.card = card;
-    state.markdown = markdown;
+    state.markdown = window.VoiceCardLocal ? window.VoiceCardLocal.buildMarkdown(card) : markdown;
     state.lastGeneratedTranscript = el.transcript.value.trim();
     state.lastCardMode = card.mode;
     state.isDirty = false;
@@ -965,6 +1006,7 @@
       }, 120);
     }
     if (automatic && !notice) showToast('知识卡片已生成。');
+    if (state.store) saveCurrentDocument();
   }
 
   async function generateCard(options = {}) {
@@ -1179,20 +1221,16 @@
   function buildMailClientBody(card) {
     const label = card.recordedAtLabel || '';
     const points = (card.summaryPoints || []).slice(0, 4);
-    const transcript = (card.transcript || '').slice(0, 1200);
+
     const lines = [
       card.title,
       '',
       `${card.mode === 'manual' ? '录入时间' : '录制时间'}：${label}`,
       '',
-      `Markdown 附件文件名：${buildFilename(card)}`,
-      '请在邮件中添加该 .md 附件后发送。',
-      '',
       '摘要要点：',
       ...points.map((point) => `• ${point}`),
       '',
-      (card.transcript || '').length > 1200 ? '原始转录（节选，完整内容见 Markdown 附件）：' : '原始转录：',
-      transcript,
+      '仅含知识卡片，不包含原始转写。',
       '',
       '—— 录音转知识卡片工具',
     ];
@@ -1208,7 +1246,6 @@
       return;
     }
     try {
-      const filename = buildFilename(state.card);
       const subject = `【知识卡片】${state.card.title}`.slice(0, 140);
       const body = buildMailClientBody(state.card);
       const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
@@ -1217,9 +1254,9 @@
 
       showWebmailLinks(email, subject, body);
       if (el.mailClientLink) el.mailClientLink.href = mailto;
-      setPhase('mailclient', `已为 ${email} 准备邮件草稿，尚未发送。请下载 Markdown，再选择邮件应用或网页邮箱继续。`);
+      setPhase('mailclient', `已为 ${email} 准备知识卡片草稿，尚未发送。可选择邮件应用或网页邮箱继续。`);
       showSendResult(
-        `草稿已准备，尚未发送。请点击“下载 .md”保存 ${filename}，并在邮箱中手动附加；如未配置邮件应用，可复制正文到 QQ 邮箱、163 邮箱等发送。`,
+        '草稿已准备，尚未发送；仅包含知识卡片摘要，不含原始转写。可复制正文到自己的邮箱发送。存储空间会保留，只有打包直发成功后才自动清空。',
         false,
       );
       showToast('草稿已准备，请选择下方的邮件发送方式。');
@@ -1253,6 +1290,10 @@
       return;
     }
 
+    if (!state.packageSupported) {
+      showSendResult('邮件服务尚未更新到新版，记录已保留。请在新版服务部署后重试。', true);
+      return;
+    }
     clearEmailError();
     hideWebmailLinks();
     state.isSending = true;
@@ -1271,7 +1312,7 @@
       const response = await fetch(apiUrl('/api/send-email'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ to: email, card: state.card }),
+        body: JSON.stringify({ to: email, cards: [mailCard(state.card)] }),
         signal: controller.signal,
       });
       const data = await readJson(response);
@@ -1281,9 +1322,9 @@
           data && data.error ? data.error.code : null,
         );
       }
-      setPhase('success', `知识卡片已发送至 ${email}。附件为 Markdown 文档。`);
+      setPhase('success', `知识卡片已发送至 ${email}。ZIP 附件仅含知识卡片，不含原始转写。`);
       showSendResult(
-        `已发送至 ${email}。请到邮箱查收，附件可直接保存到知识库。`,
+        `已发送至 ${email}。ZIP 附件仅含当前知识卡片。存储空间保留；打包发送成功后会全部清空。`,
         false,
       );
       hideWebmailLinks();
@@ -1455,7 +1496,8 @@
       : date.toISOString().slice(0, 10);
     const hh = String(date.getUTCHours()).padStart(2, '0');
     const mm = String(date.getUTCMinutes()).padStart(2, '0');
-    return `knowledge-card-${safeDate}-${hh}${mm}.md`;
+    const suffix = (state.documentName.match(/ - (\d+)$/) || [])[1] || '01';
+    return `knowledge-card-${safeDate}-${hh}${mm}-${suffix}.md`;
   }
 
   function handleClear() {
@@ -1469,6 +1511,7 @@
   }
 
   function bindEvents() {
+    bindLibraryEvents();
     el.startBtn.addEventListener('click', startRecording);
     el.stopBtn.addEventListener('click', () => stopRecording({ auto: false }));
     el.generateBtn.addEventListener('click', () => generateCard({ automatic: false }));
@@ -1510,6 +1553,15 @@
 
     window.addEventListener('pagehide', () => {
       state.stopRequested = true;
+      if (state.segments) {
+        state.segments.finish(Date.now(), state.interimTranscript);
+        state.segments = null;
+      } else if (!state.isSending && !state.pendingRecord && state.store && !state.storageBlocked) {
+        const record = currentRecord();
+        if (record) {
+          try { state.store.put(record); } catch { /* Preserve existing storage if the tab is closing. */ }
+        }
+      }
       window.clearInterval(state.timerId);
       window.clearTimeout(state.finalizeTimer);
       window.clearTimeout(state.recognitionRestartTimer);
@@ -1530,8 +1582,308 @@
     });
   }
 
+  function makeDocumentName() {
+    const now = new Date();
+    return `录音文档 ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${now.toLocaleTimeString('zh-CN', { hour12: false })}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+  }
+
+  function numberedCardTitle(title, documentName) {
+    const sequence = (documentName.match(/ - (\d+)$/) || [])[1] || '01';
+    return `${String(title || '知识卡片').replace(/ - \d+$/, '').slice(0, 70)} - ${sequence}`;
+  }
+
+  function recordId() {
+    return window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function storageError(error) {
+    state.storageBlocked = true;
+    const message = error && error.message && /另一个|格式异常/.test(error.message) ? error.message : '本机存储不可用或空间不足。内容仍保留在页面，请下载后再刷新；暂时无法继续录制。';
+    if (el.storageFeedback) el.storageFeedback.textContent = message;
+    showToast(message, { error: true, duration: 8000 });
+    updateButtons();
+  }
+
+  function initLibrary() {
+    if (!Records) return;
+    try {
+      state.store = Records.createStore(window.localStorage);
+      state.store.load();
+      renderLibrary();
+    } catch (error) { storageError(error); }
+  }
+
+  function libraryBusy() {
+    return state.isRecording || state.isStarting || state.isFinalizing || state.isSending || state.isGenerating || Boolean(state.pendingRecord) || Boolean(state.capacityResolve);
+  }
+
+  function updateLibraryButtons() {
+    if (!el.libraryList) return;
+    const busy = libraryBusy();
+    const count = state.store ? state.store.list().length : 0;
+    for (const button of [el.newDocument, el.saveDocument, el.sendPackage, el.clearLibrary]) {
+      if (button) button.disabled = busy || state.storageBlocked;
+    }
+    if (el.saveDocument) el.saveDocument.disabled ||= !el.transcript.value.trim();
+    if (el.sendPackage) el.sendPackage.disabled ||= count === 0;
+    if (el.clearLibrary) el.clearLibrary.disabled ||= count === 0;
+    if (el.resolveCapacity) {
+      el.resolveCapacity.hidden = !state.pendingRecord;
+      el.resolveCapacity.disabled = state.isSending || state.isFinalizing || Boolean(state.capacityResolve) || state.storageBlocked;
+    }
+    if (el.libraryList.querySelectorAll) {
+      for (const button of el.libraryList.querySelectorAll('button')) button.disabled = busy || state.storageBlocked;
+    }
+    if (el.startBtn && (state.storageBlocked || state.pendingRecord || state.capacityResolve)) el.startBtn.disabled = true;
+    if (el.generateBtn && (state.pendingRecord || state.capacityResolve)) el.generateBtn.disabled = true;
+    if (el.transcript && (state.pendingRecord || state.capacityResolve)) el.transcript.readOnly = true;
+  }
+
+  function renderLibrary() {
+    if (!el.libraryList || !state.store) return;
+    const records = state.store.list();
+    el.libraryCount.textContent = `${records.length} / 5`;
+    el.libraryList.replaceChildren();
+    if (!records.length) {
+      const item = document.createElement('li');
+      item.textContent = '还没有记录。录制完成或生成卡片后会自动保存，也可点击“保存转写文档”。';
+      item.className = 'field-help';
+      el.libraryList.appendChild(item);
+    }
+    records.forEach(record => {
+      const item = document.createElement('li');
+      item.className = 'library-entry';
+      item.classList.toggle('is-current', record.id === state.activeId);
+      const title = document.createElement('h3'); title.textContent = record.name;
+      const meta = document.createElement('p');
+      meta.textContent = `${record.transcript.length.toLocaleString('zh-CN')} 字 · ${formatDuration(record.durationSeconds)} · ${record.card ? '知识卡片已保存' : '转写已保存，发送时会先整理卡片'}`;
+      item.appendChild(title); item.appendChild(meta);
+      for (const [label, content] of [['知识卡片', record.card ? `${record.card.title}\n\n${record.card.summaryPoints.join('\n')}` : '尚未生成知识卡片'], ['转写文档（不随邮件发送）', record.transcript]]) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary'); summary.textContent = label;
+        const pre = document.createElement('pre'); pre.textContent = content;
+        details.appendChild(summary); details.appendChild(pre); item.appendChild(details);
+      }
+      const actions = document.createElement('div'); actions.className = 'library-actions';
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'button button-small'; open.textContent = '打开 / 编辑';
+      open.addEventListener('click', async () => {
+        if (libraryBusy()) return;
+        if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
+        const saved = state.store.list().find(item => item.id === record.id);
+        if (!saved) { showToast('这条记录已在清空操作中删除。'); return; }
+        loadRecord(saved);
+        el.transcript.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      const download = document.createElement('button'); download.type = 'button'; download.className = 'text-button'; download.textContent = '下载转写';
+      download.addEventListener('click', () => downloadText(`${record.name}\n\n${record.transcript}`, `${record.name.replace(/[\\/:*?"<>|]/g, '-')}.txt`, 'text/plain;charset=utf-8'));
+      actions.appendChild(open); actions.appendChild(download); item.appendChild(actions);
+      el.libraryList.appendChild(item);
+    });
+    updateLibraryButtons();
+  }
+
+  function downloadText(content, filename, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const link = document.createElement('a'); link.href = url; link.download = filename;
+    document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function currentRecord() {
+    const transcript = el.transcript.value.trim();
+    if (!transcript) return null;
+    const name = state.documentName || `${makeDocumentName()} - 01`;
+    return { id: state.activeId || recordId(), name, transcript,
+      recordedAt: state.recordedAt || new Date().toISOString(), durationSeconds: Math.min(900, state.durationSeconds),
+      card: state.card && !state.isDirty ? { ...state.card, title: numberedCardTitle(state.card.title, name) } : null };
+  }
+
+  async function saveCurrentDocument() {
+    if (!state.store || state.storageBlocked || state.pendingRecord) return false;
+    const record = currentRecord();
+    if (!record) return true;
+    try {
+      if (!state.store.put(record)) {
+        if (!(await requestCapacity())) return false;
+        if (!state.store.put(record)) return false;
+      }
+      state.activeId = record.id;
+      state.documentName = record.name;
+      if (state.card && !state.isDirty) {
+        state.card.title = record.card.title;
+        state.markdown = window.VoiceCardLocal.buildMarkdown(state.card);
+        renderCard();
+      }
+      el.storageFeedback.textContent = '已保存在当前浏览器，刷新后仍可查看。';
+      renderLibrary();
+      return true;
+    } catch (error) { storageError(error); return false; }
+  }
+
+  function loadRecord(record) {
+    state.activeId = record.id;
+    state.documentName = record.name;
+    state.recordedAt = record.recordedAt;
+    state.durationSeconds = record.durationSeconds;
+    state.startedAt = null;
+    state.finalTranscript = record.transcript;
+    state.interimTranscript = '';
+    state.isDirty = false;
+    state.card = record.card;
+    state.markdown = record.card ? window.VoiceCardLocal.buildMarkdown(record.card) : '';
+    state.lastGeneratedTranscript = record.card ? record.transcript : '';
+    el.transcript.value = record.transcript;
+    if (el.cardResult) el.cardResult.classList.remove('is-stale');
+    if (record.card) renderCard();
+    else { el.cardResult.hidden = true; el.cardEmpty.hidden = false; }
+    hideWebmailLinks();
+    updateCharCount(); renderLibrary(); setPhase(record.card ? 'ready' : 'idle'); updateButtons();
+  }
+
+  function archiveSegment(segment) {
+    const name = `${state.sessionName} - ${String(segment.index).padStart(2, '0')}`;
+    const card = window.VoiceCardLocal.buildCard({ ...segment, timeZone: getTimeZone(), mode: 'recording' });
+    card.title = numberedCardTitle(card.title, name);
+    const record = { ...segment, id: recordId(), name, sessionName: state.sessionName, card };
+    try {
+      if (!state.store || !state.store.put(record)) {
+        state.pendingRecord = record;
+        if (state.isRecording) stopRecording({ auto: true, reason: '存储空间已满，已暂停录制，请处理 5 条记录后继续。' });
+        return false;
+      }
+      el.storageFeedback.textContent = `已自动保存 ${name}，录制继续时会创建下一条。`;
+      renderLibrary();
+      return true;
+    } catch (error) {
+      state.pendingRecord = record;
+      storageError(error);
+      if (state.isRecording) stopRecording({ auto: true, reason: '本机保存失败，已停止录制并保留当前内容。' });
+      return false;
+    }
+  }
+
+  async function resolvePendingRecord() {
+    if (!state.pendingRecord || state.storageBlocked) return;
+    const pending = state.pendingRecord;
+    if (!(await requestCapacity())) return;
+    try {
+      state.store.put(pending);
+      state.pendingRecord = null;
+      loadRecord(pending);
+      setPhase('ready', '已腾出空间并保存新的分段文档。可开始下一次录制。');
+      updateButtons();
+    } catch (error) { storageError(error); }
+  }
+
+  function requestCapacity() {
+    if (state.capacityResolve) return Promise.resolve(false);
+    el.capacityEmail.value = el.email.value;
+    el.capacityError.textContent = '';
+    const result = new Promise(resolve => { state.capacityResolve = resolve; });
+    el.capacityDialog.showModal();
+    updateButtons();
+    return result;
+  }
+
+  function finishCapacity(ok) {
+    const resolve = state.capacityResolve;
+    state.capacityResolve = null;
+    el.capacityDialog.close();
+    updateButtons();
+    if (resolve) resolve(ok);
+  }
+
+  function mailCard(card) {
+    return { title: card.title, summaryPoints: card.summaryPoints, tags: card.tags || [],
+      recordedAtLabel: card.recordedAtLabel || '', durationSeconds: Math.min(900, card.durationSeconds || 0) };
+  }
+
+  async function sendStoredPackage({ overflow = false } = {}) {
+    if (state.isSending || state.isRecording || !state.store || state.storageBlocked) return false;
+    const email = (overflow ? el.capacityEmail.value : el.email.value).trim();
+    const errorTarget = overflow ? el.capacityError : el.storageFeedback;
+    if (!isValidEmail(email)) { errorTarget.textContent = '请填写接收邮箱，例如 name@example.com。'; return false; }
+    if (!state.configLoaded || !state.mailConfigured || state.staticMode || !state.packageSupported) {
+      errorTarget.textContent = '当前邮件服务尚未支持打包发送。记录会保留，请在新版邮件服务部署后再试。';
+      return false;
+    }
+    const records = state.store.list();
+    if (!records.length) return false;
+    const cards = records.map(record => {
+      const card = record.card || window.VoiceCardLocal.buildCard({ ...record, mode: 'manual', timeZone: getTimeZone() });
+      return mailCard({ ...card, title: numberedCardTitle(card.title, record.name) });
+    });
+    state.isSending = true; updateButtons(); setPhase('sending', `正在打包发送 ${cards.length} 张知识卡片，原始转写不会发送。`);
+    for (const button of [el.capacitySend, el.capacityDiscard, el.capacityCancel]) button.disabled = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    let accepted = false;
+    try {
+      const response = await fetch(apiUrl('/api/send-email'), { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ to: email, cards }), signal: controller.signal });
+      const data = await readJson(response);
+      if (!response.ok || !data || !data.ok) throw new Error((data && data.error && data.error.message) || '发送失败，记录已保留。');
+      accepted = true;
+      state.store.clear();
+      if (!overflow) resetSession({ preserveEmail: true, keepSupportNotice: true });
+      renderLibrary();
+      setPhase('success', `已将 ${cards.length} 张知识卡片打包发送至 ${email}，已清空存储空间。`);
+      showSendResult('邮件已提交，ZIP 仅含知识卡片。转写文档与卡片存储空间已清空。', false);
+      errorTarget.textContent = '';
+      return true;
+    } catch (error) {
+      const message = accepted ? '邮件已发送，但清理本地记录失败。请勿重复发送；刷新检查记录后手动清空。' :
+        error.name === 'AbortError' ? '发送超时，无法确认是否投递；记录已保留。请先检查邮箱再决定是否重试。' : `未完成发送，记录已保留：${error.message}`;
+      errorTarget.textContent = message;
+      setPhase('error', message);
+      if (accepted) state.storageBlocked = true;
+      return false;
+    } finally {
+      window.clearTimeout(timeout);
+      state.isSending = false;
+      for (const button of [el.capacitySend, el.capacityDiscard, el.capacityCancel]) button.disabled = false;
+      updateButtons();
+    }
+  }
+
+  function bindLibraryEvents() {
+    if (!el.libraryList) return;
+    el.saveDocument.addEventListener('click', saveCurrentDocument);
+    el.resolveCapacity.addEventListener('click', resolvePendingRecord);
+    el.newDocument.addEventListener('click', async () => {
+      if (libraryBusy()) return;
+      if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
+      if (state.store.list().length >= 5 && !(await requestCapacity())) return;
+      resetSession({ preserveEmail: true, keepSupportNotice: true }); renderLibrary(); el.transcript.focus();
+    });
+    el.sendPackage.addEventListener('click', async () => {
+      if (libraryBusy()) return;
+      if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
+      if (!window.confirm('将存储空间中的知识卡片打包发送，成功后删除全部已保存转写、卡片和当前文档，是否继续？')) return;
+      await sendStoredPackage();
+    });
+    el.clearLibrary.addEventListener('click', () => {
+      if (libraryBusy() || !window.confirm('确定直接删除全部已保存转写和知识卡片吗？此操作无法撤销。')) return;
+      try { state.store.clear(); resetSession({ preserveEmail: true, keepSupportNotice: true }); renderLibrary(); }
+      catch (error) { storageError(error); }
+    });
+    el.capacitySend.addEventListener('click', async () => {
+      if (await sendStoredPackage({ overflow: true })) finishCapacity(true);
+    });
+    el.capacityDiscard.addEventListener('click', () => {
+      try { state.store.clear(); renderLibrary(); finishCapacity(true); }
+      catch (error) { storageError(error); el.capacityError.textContent = '清空失败，记录未覆盖。请下载当前内容后刷新。'; }
+    });
+    el.capacityCancel.addEventListener('click', () => finishCapacity(false));
+    el.capacityDialog.addEventListener('cancel', event => { event.preventDefault(); if (!state.isSending) finishCapacity(false); });
+    el.storageFeedback.addEventListener('click', () => { if (state.pendingRecord && !state.capacityResolve) resolvePendingRecord(); });
+  }
+
+
   function init() {
     cacheElements();
+    initLibrary();
     initWaveform();
     bindEvents();
     updateCharCount();

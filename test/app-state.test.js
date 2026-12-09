@@ -19,23 +19,26 @@ function element(value = '') {
 
 function app(options = {}) {
   const timers = new Map();
+  const intervals = new Map();
   let timerId = 0;
   const window = {
     location: { hostname: options.hostname || 'localhost' },
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; },
     clearTimeout(id) { timers.delete(id); },
-    clearInterval() {},
+    setInterval(fn) { intervals.set(++timerId, fn); return timerId; },
+    clearInterval(id) { intervals.delete(id); },
     matchMedia() { return { matches: false }; },
     ...options.window,
   };
   const context = vm.createContext({
     window, document: { readyState: 'loading', addEventListener() {} },
-    navigator: {}, Intl, AbortController, URL, Blob,
+    navigator: options.navigator || {}, Intl, AbortController, URL, Blob, Date: options.Date || Date,
     fetch: options.fetch || (() => { throw new Error('Unexpected network request'); }),
   });
+  if (options.loadLocal) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/local-card.js'), 'utf8'), context);
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
-      handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript };
+      handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -44,7 +47,7 @@ function app(options = {}) {
     hooks.el[key] = element();
   }
   hooks.el.flowItems = [];
-  return { ...hooks, timers, window };
+  return { ...hooks, timers, intervals, window };
 }
 
 function ready(instance) {
@@ -115,7 +118,8 @@ test('static mail creates explicit compose links without claiming delivery or na
   assert.match(instance.el.sendResult.textContent, /尚未发送/);
   assert.match(instance.el.mailClientLink.href, /^mailto:/);
   assert.match(instance.el.gmailLink.href, /^https:\/\/mail.google.com/);
-  assert.match(instance.state.mailDraft.body, /完整原文/);
+  assert.doesNotMatch(instance.state.mailDraft.body, /完整原文/);
+  assert.match(instance.state.mailDraft.body, /不包含原始转写/);
   assert.equal(instance.window.location.href, undefined);
   assert.equal(instance.el.webmailLinks.hidden, false);
 });
@@ -140,4 +144,83 @@ test('speech results stay within the card size limit', () => {
   assert.equal(instance.state.isRecording, false);
   assert.equal(instance.state.isFinalizing, true);
   assert.equal(instance.state.phase, 'transcribing');
+});
+
+function packageReady(instance) {
+  const { createStore } = require('../public/record-store');
+  let saved = null;
+  const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
+  const store = createStore(storage); store.load();
+  for (let i = 0; i < 5; i++) store.put({ id: `${i}`, name: `文档${i}`, transcript: 'PRIVATE-TRANSCRIPT', card: { title: `卡片${i}`, summaryPoints: ['摘要'], tags: [] } });
+  ready(instance); Object.assign(instance.state, { store, mailConfigured: true, packageSupported: true, staticMode: false });
+  for (const key of ['storageFeedback', 'capacityEmail', 'capacitySend', 'capacityDiscard', 'capacityCancel', 'capacityError']) instance.el[key] = element();
+  instance.el.email.value = 'test@example.com';
+  return store;
+}
+
+test('bundle sends one request with five summaries, clears only after confirmed success', async () => {
+  let release, captured;
+  const instance = app({ fetch: (_, options) => { captured = JSON.parse(options.body); return new Promise(resolve => { release = resolve; }); } });
+  const store = packageReady(instance);
+  const sending = instance.sendStoredPackage();
+  assert.equal(store.list().length, 5); assert.equal(instance.state.isSending, true);
+  assert.equal(captured.cards.length, 5); assert.equal(captured.cards[0].transcript, undefined);
+  release({ ok: true, json: async () => ({ ok: true }) });
+  assert.equal(await sending, true); assert.equal(store.list().length, 0); assert.equal(instance.el.transcript.value, ''); assert.equal(instance.state.card, null);
+});
+
+test('bundle provider rejection and request timeout retain all records', async () => {
+  for (const failure of ['provider', 'timeout']) {
+    const instance = app({ fetch: async () => {
+      if (failure === 'timeout') { const error = new Error('timeout'); error.name = 'AbortError'; throw error; }
+      return { ok: false, json: async () => ({ ok: false, error: { message: 'provider rejected' } }) };
+    } });
+    const store = packageReady(instance);
+    assert.equal(await instance.sendStoredPackage(), false); assert.equal(store.list().length, 5); assert.equal(instance.state.isSending, false);
+    assert.equal(instance.el.transcript.value, '完整原文');
+  }
+});
+
+test('bundle refuses older mail service without a network request or deleting anything', async () => {
+  let calls = 0; const instance = app({ fetch: () => { calls++; } }); const store = packageReady(instance);
+  instance.state.packageSupported = false;
+  assert.equal(await instance.sendStoredPackage(), false); assert.equal(calls, 0); assert.equal(store.list().length, 5);
+});
+
+test('overflow send clears stored five while preserving the sixth pending record', async () => {
+  const instance = app({ fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }) }); const store = packageReady(instance);
+  const pending = { id: 'sixth', transcript: '新的转写' }; instance.state.pendingRecord = pending; instance.el.capacityEmail.value = 'test@example.com';
+  assert.equal(await instance.sendStoredPackage({ overflow: true }), true); assert.equal(store.list().length, 0); assert.equal(instance.state.pendingRecord, pending);
+});
+
+test('overflow dialog cancellation resolves without deleting records', async () => {
+  const instance = app(); const store = packageReady(instance); let open = false;
+  instance.el.capacityDialog = { showModal() { open = true; }, close() { open = false; } };
+  const answer = instance.requestCapacity(); assert.equal(open, true); instance.finishCapacity(false);
+  assert.equal(await answer, false); assert.equal(open, false); assert.equal(store.list().length, 5);
+});
+
+test('real application timer records one hour as four stored numbered cards and stops microphone', async () => {
+  const Records = require('../public/record-store');
+  let now = Date.UTC(2026, 11, 9, 8), stopped = false;
+  class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+  class Recognition { start() {} stop() {} abort() {} }
+  const instance = app({ Date: ClockDate, loadLocal: true,
+    window: { VoiceRecordStore: Records, SpeechRecognition: Recognition },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped = true; } }] }) } },
+  });
+  let bytes = null;
+  instance.state.store = Records.createStore({ getItem: () => bytes, setItem: (_, value) => { bytes = value; } }); instance.state.store.load();
+  instance.state.canRecord = true; instance.el.storageFeedback = element();
+  await instance.startRecording(); assert.equal(instance.state.isRecording, true);
+  const tick = [...instance.intervals.values()][0];
+  for (let part = 1; part <= 4; part++) {
+    now += 1000; instance.appendFinalTranscript(`第${part}段内容。`);
+    now += 899000; tick();
+  }
+  assert.equal(instance.state.isRecording, false); assert.equal(stopped, true);
+  instance.finalizeRecording();
+  const records = instance.state.store.list(); assert.equal(records.length, 4);
+  records.forEach((record, i) => { assert.match(record.name, new RegExp(` - 0${i + 1}$`)); assert.equal(record.durationSeconds, 900); assert.equal(record.transcript, `第${i + 1}段内容。`); });
+  assert.equal(instance.state.card.transcript, '第4段内容。'); assert.equal(instance.state.pendingRecord, null);
 });

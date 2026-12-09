@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>知识卡片 · 本地界面验收</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #1d2b23; background: #e6e9e1; font: 14px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+    header { padding: 20px 24px; background: #fcfaf5; border-bottom: 1px solid #cbd2c6; }
+    h1 { margin: 0; font-size: 20px; }
+    p { margin: 8px 0; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 16px 0 8px; }
+    button, a { min-height: 42px; padding: 8px 15px; border: 1px solid #b5c1b0; border-radius: 9px; font: inherit; color: #18372a; background: #fff; text-decoration: none; cursor: pointer; }
+    button[aria-pressed="true"] { color: white; background: #18372a; border-color: #18372a; }
+    :focus-visible { outline: 3px solid #d95c46; outline-offset: 3px; }
+    .note { color: #52614f; font-size: 12px; }
+    #preview-area { padding: 24px 12px; }
+    #screen { position: relative; margin: auto; background: #f3efe6; box-shadow: 0 12px 45px #18372a25; }
+    iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; background: #f3efe6; }
+    @media (max-width: 640px) { header { padding: 16px; } #preview-area { padding: 16px 8px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>知识卡片 · 本地界面验收</h1>
+    <p>选择屏幕尺寸，检查标题、留白、按钮、卡片和邮箱区域。可在页面内输入文字并生成卡片；向下滚动查看完整内容。</p>
+    <div class="toolbar" role="group" aria-label="预览屏幕尺寸">
+      <button type="button" data-width="1440" data-height="960" aria-pressed="true">电脑 · 1440px</button>
+      <button type="button" data-width="1024" data-height="900" aria-pressed="false">小电脑 · 1024px</button>
+      <button type="button" data-width="768" data-height="1024" aria-pressed="false">平板 · 768px</button>
+      <button type="button" data-width="390" data-height="844" aria-pressed="false">手机 · 390px</button>
+      <button type="button" data-width="320" data-height="740" aria-pressed="false">小手机 · 320px</button>
+      <a href="/" target="_blank" rel="noopener">单独打开页面 ↗</a>
+    </div>
+    <p id="screen-label" role="status" aria-live="polite"></p>
+    <p class="note">这是本地新版，尚未发布。预览框可检查页面排版；手机触控、真实录音需另用设备验收。这里未连接邮件直发，邮件草稿入口不代表邮件已发出。</p>
+  </header>
+  <main id="preview-area">
+    <div id="screen"><iframe src="/" title="知识卡片新版实际页面" allow="microphone; clipboard-write"></iframe></div>
+  </main>
+  <script>
+    const area = document.querySelector('#preview-area');
+    const screen = document.querySelector('#screen');
+    const frame = document.querySelector('iframe');
+    const buttons = [...document.querySelectorAll('[data-width]')];
+    let selected = new URLSearchParams(location.search).get('device') === 'mobile' ? buttons[3] : buttons[0];
+    function resizePreview() {
+      const width = Number(selected.dataset.width);
+      const height = Number(selected.dataset.height);
+      const style = getComputedStyle(area);
+      const available = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const scale = Math.min(1, available / width);
+      screen.style.width = `${width * scale}px`;
+      screen.style.height = `${height * scale}px`;
+      frame.style.width = `${width}px`;
+      frame.style.height = `${height}px`;
+      frame.style.transform = `scale(${scale})`;
+      document.querySelector('#screen-label').textContent = `${selected.textContent}，预览比例 ${Math.round(scale * 100)}%。`;
+    }
+    function select(button) {
+      selected = button;
+      buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      resizePreview();
+    }
+    buttons.forEach(button => button.addEventListener('click', () => select(button)));
+    new ResizeObserver(resizePreview).observe(area);
+    select(selected);
+  </script>
+</body>
+</html>
