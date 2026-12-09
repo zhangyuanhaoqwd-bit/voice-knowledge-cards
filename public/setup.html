@@ -1,127 +1,74 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex, nofollow" />
-    <meta name="referrer" content="no-referrer" />
-    <title>连接 Resend 邮件服务 · 录音转知识卡片工具</title>
-    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css" />
-    <script src="setup.js" defer></script>
-  </head>
-  <body>
-    <header class="site-header">
-      <a class="brand" href="./" aria-label="返回录音转知识卡片工具">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none">
-            <path d="M7 17.5v-3M11.5 21V11M16 24V8M20.5 20v-8M25 17.5v-3" />
-          </svg>
-        </span>
-        <span class="brand-copy">
-          <strong>录音转知识卡片工具</strong>
-          <small>RESEND SETUP</small>
-        </span>
-      </a>
-      <div class="header-meta"><span class="header-dot" aria-hidden="true"></span><span>管理员配置页</span></div>
-    </header>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>设置发件邮箱 · 知识卡片</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="setup.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./"><span class="brand-copy"><strong>录音转知识卡片工具</strong><small>设置发件邮箱</small></span></a>
+    <div class="header-meta">邮箱连接向导</div>
+  </header>
+  <main class="setup-page">
+    <p class="eyebrow">只需要做几个选择</p>
+    <h1>用你的邮箱，<br /><span class="accent">把卡片发出去。</span></h1>
+    <p class="hero-lede">发送服务已经部署好了。现在需要选一个邮箱作为发件人：别人收到卡片时，会看到这个邮箱地址。通信参数由我来处理。</p>
+    <p class="send-result">当前进度：发送服务已部署 → 等你选择发件邮箱 → 安全填写授权码 → 发布页面并验证收件。</p>
+    <noscript><p>请开启浏览器 JavaScript，或直接在聊天中回复你想使用的邮箱服务商和发件地址。</p></noscript>
 
-    <main class="setup-page">
-      <p class="eyebrow"><span>SETUP</span> 连接真实邮件发送</p>
-      <h1>让点击发送<br /><span class="accent">由服务器直达邮箱。</span></h1>
-      <p class="hero-lede">
-        当前公开页面已可录音、转写和生成卡片。完成下面的 Cloudflare Worker 配置后，
-        页面会调用 Worker，再由 Resend 直接发信；Resend Key 只保存在 Cloudflare，
-        不会出现在前端代码或本页面。
-      </p>
+    <section class="panel setup-panel" aria-labelledby="choose-title">
+      <div class="panel-heading"><div class="heading-lockup"><span class="section-index">01</span><div><h2 id="choose-title">你想用哪个邮箱发信？</h2><p>这里选择发件邮箱，收件邮箱可以以后再填。</p></div></div></div>
+      <form id="sender-form">
+        <fieldset class="mail-choices"><legend class="input-label">选择邮箱类型</legend>
+          <label><input type="radio" name="provider" value="163" required /> <strong>163 邮箱</strong><span>例如：你的名字@163.com</span></label>
+          <label><input type="radio" name="provider" value="qq" required /> <strong>QQ 邮箱</strong><span>例如：你的QQ号@qq.com</span></label>
+          <label><input type="radio" name="provider" value="gmail" required /> <strong>Gmail</strong><span>例如：你的名字@gmail.com</span></label>
+          <label><input type="radio" name="provider" value="other" required /> <strong>企业或其他邮箱</strong><span>使用公司邮箱或其他服务商</span></label>
+        </fieldset>
+        <label class="input-label" for="sender-email">发件邮箱地址</label>
+        <input id="sender-email" type="email" autocomplete="email" placeholder="请填写你自己的完整邮箱地址" required maxlength="254" aria-describedby="sender-help" />
+        <p class="field-help" id="sender-help">这里只填邮箱地址，不填密码或授权码。内容不会自动发送或保存。</p>
+        <p class="field-error" id="sender-error" role="alert" hidden></p>
+        <button class="button button-primary setup-launch" type="submit">生成要回复给我的内容</button>
+      </form>
+      <div id="sender-feedback" hidden>
+        <label class="input-label" for="sender-summary">把下面这段内容复制到聊天里</label>
+        <textarea id="sender-summary" rows="4" readonly></textarea>
+        <button class="button button-send" id="copy-sender" type="button">复制回复内容</button>
+        <p class="field-help" id="copy-result" role="status"></p>
+      </div>
+    </section>
 
-      <section class="panel setup-panel">
-        <div class="panel-heading">
-          <div class="heading-lockup">
-            <span class="section-index">01</span>
-            <div>
-              <h2>部署邮件 Worker</h2>
-              <p>Cloudflare 免费账号即可，不需要信用卡</p>
-            </div>
-          </div>
-          <span class="panel-badge">CLOUDFLARE</span>
-        </div>
-        <ol class="setup-steps">
-          <li>打开 Cloudflare 部署页，登录后按提示创建 Worker。</li>
-          <li>
-            在部署页填写三个值：
-            <code>RESEND_API_KEY</code>、<code>MAIL_FROM</code>、
-            <code>ALLOWED_ORIGIN=https://zhangyuanhaoqwd-bit.github.io</code>。
-          </li>
-          <li>部署完成后复制 Worker 地址，形如 <code>https://voice-card-mail.xxx.workers.dev</code>。</li>
-          <li>把地址发回给开发者，即可完成公开页面的最后配置。</li>
-        </ol>
-        <a
-          class="button button-primary setup-launch"
-          href="https://deploy.workers.cloudflare.com/?url=https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/tree/main/worker"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          打开 Cloudflare 部署页
-          <span aria-hidden="true">↗</span>
-        </a>
-        <p class="field-help">
-          如果部署页没有自动带出变量，请在 Worker 的 Settings → Variables and Secrets 中手动添加。
-          一键部署页无法登录 GitHub 时，可打开
-          <a href="https://github.com/zhangyuanhaoqwd-bit/voice-knowledge-cards/blob/main/worker/README.md" target="_blank" rel="noopener noreferrer">手工部署说明</a>，
-          直接把源码粘贴到 Cloudflare Dashboard。
-        </p>
-      </section>
+    <section class="panel setup-panel">
+      <div class="panel-heading"><div class="heading-lockup"><span class="section-index">02</span><div><h2>授权码是什么？需要我做什么？</h2><p>选好邮箱后，我会按你的邮箱给出具体操作。</p></div></div></div>
+      <ol class="setup-steps">
+        <li><strong>你先完成上面的选择。</strong>现在不用寻找通信参数。</li>
+        <li>接着到邮箱的设置中，开启“允许其他应用发信”，获取一串授权码。它相当于给这个工具单独开的发信钥匙，不是邮箱登录密码。</li>
+        <li>授权码只填到下方 Cloudflare 设置页的安全存储中。到这一步时，我会告诉你点哪里、填哪个名称。</li>
+        <li>配置完成后，再发布前端并验证是否收到测试邮件。仅填好配置不代表邮件已经发出。</li>
+      </ol>
+      <a class="button button-primary setup-launch" href="https://dash.cloudflare.com/ec42dddfeed8732c0795ec8e9b7aefa9/workers/services/view/voice-knowledge-cards/production/settings" target="_blank" rel="noopener noreferrer">打开授权码的安全填写位置 ↗</a>
+      <p class="field-help">这是你的 Cloudflare 管理页面。授权码不要发在聊天里，也不要填进上面的邮箱地址框。</p>
+    </section>
 
-      <section class="panel setup-panel">
-        <div class="panel-heading">
-          <div class="heading-lockup">
-            <span class="section-index">02</span>
-            <div>
-              <h2>检测 Worker</h2>
-              <p>确认密钥和域名已经生效</p>
-            </div>
-          </div>
-          <span class="panel-badge">CHECK</span>
-        </div>
-        <label class="input-label" for="worker-url">Worker 地址</label>
-        <div class="worker-check">
-          <input
-            id="worker-url"
-            type="url"
-            inputmode="url"
-            placeholder="https://voice-card-mail.xxx.workers.dev"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button class="button button-send" id="check-worker" type="button">检测连接</button>
-        </div>
-        <p class="field-error" id="worker-error" role="alert" hidden></p>
-        <p class="send-result" id="worker-result" role="status" hidden></p>
-        <p class="field-help">
-          检测只读取 Worker 的公开配置，不会发送邮件，也不会在本页保存地址或密钥。
-        </p>
-      </section>
-
-      <section class="panel setup-panel">
-        <div class="panel-heading">
-          <div class="heading-lockup">
-            <span class="section-index">03</span>
-            <div>
-              <h2>Resend 检查清单</h2>
-              <p>最常见发信失败的原因</p>
-            </div>
-          </div>
-        </div>
-        <ul class="setup-checklist">
-          <li>域名在 Resend 中状态为 <b>Verified</b>。</li>
-          <li>API Key 有发送权限，并限制到该域名。</li>
-          <li><code>MAIL_FROM</code> 使用该域名下的地址，例如 <code>VoiceCard &lt;no-reply@mail.example.com&gt;</code>。</li>
-          <li>Worker 部署后重新打开 <code>/api/config</code>，确认 <code>mailConfigured:true</code>。</li>
-        </ul>
-      </section>
-
-      <p class="setup-back"><a class="text-button" href="./">← 返回录音转知识卡片工具</a></p>
-    </main>
-  </body>
+    <section class="panel setup-panel">
+      <div class="panel-heading"><div class="heading-lockup"><span class="section-index">03</span><div><h2>填好后，检查是否连接成功</h2><p>地址已替你填好，直接点击检查即可。不发送邮件。</p></div></div></div>
+      <details><summary>查看发送服务地址（通常不需要修改）</summary>
+        <label class="input-label" for="worker-url">发送服务地址</label>
+        <input id="worker-url" type="url" value="https://voice-knowledge-cards.zhangyuanhaoqwd.workers.dev" autocomplete="off" spellcheck="false" />
+      </details>
+      <button class="button button-send setup-launch" id="check-worker" type="button">检查邮箱是否配置好</button>
+      <p class="field-error" id="worker-error" role="alert" hidden></p>
+      <p class="send-result" id="worker-result" role="status" hidden></p>
+      <p class="field-help">检查只确认服务能否连接、配置是否齐全。是否真正收到邮件，还需要最后一步验证。</p>
+    </section>
+    <p class="setup-back"><a class="text-button" href="./">← 返回知识卡片工具</a></p>
+  </main>
+</body>
 </html>
