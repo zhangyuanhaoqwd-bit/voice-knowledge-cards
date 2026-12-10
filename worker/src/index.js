@@ -19,6 +19,13 @@ const RATE_WINDOW_SECONDS = 15 * 60;
 const DEFAULT_ORIGIN = 'https://zhangyuanhaoqwd-bit.github.io';
 const EMAIL_PATTERN =
   /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'Permissions-Policy': 'camera=(), geolocation=(), payment=(), usb=()',
+};
 
 function allowedOrigin(env) {
   return String(env.ALLOWED_ORIGIN || DEFAULT_ORIGIN).replace(/\/+$/, '');
@@ -45,7 +52,7 @@ function json(data, status, env) {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
       ...corsHeaders(env),
     },
   });
@@ -419,12 +426,34 @@ async function sendWithSmtp({ to, card, cards, env }, loadMailer) {
   return { provider: 'smtp' };
 }
 
+const MEMORY_BUCKET_LIMIT = 5000;
+const memoryBuckets = new Map();
+
+function memoryRateLimited(ip) {
+  const now = Date.now();
+  if (memoryBuckets.size >= MEMORY_BUCKET_LIMIT) {
+    for (const [key, bucket] of memoryBuckets) {
+      if (bucket.resetAt <= now) memoryBuckets.delete(key);
+    }
+    if (memoryBuckets.size >= MEMORY_BUCKET_LIMIT) memoryBuckets.clear();
+  }
+  const bucket = memoryBuckets.get(ip);
+  if (!bucket || bucket.resetAt <= now) {
+    memoryBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_SECONDS * 1000 });
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > RATE_LIMIT;
+}
+
 async function isRateLimited(request) {
-  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const ip = request.headers.get('CF-Connecting-IP');
+  // Isolate-local fallback so a cache miss or eviction cannot disable limits.
+  if (ip && memoryRateLimited(ip)) return true;
   try {
     const cache = caches.default;
     const key = new Request(
-      `https://rate-limit.voice-card.internal/${encodeURIComponent(ip)}`,
+      `https://rate-limit.voice-card.internal/${encodeURIComponent(ip || 'unknown')}`,
       { method: 'GET' },
     );
     const cached = await cache.match(key);
@@ -503,11 +532,11 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
 
     if (request.method === 'OPTIONS') {
       if (!originMatches(request, env)) {
-        return new Response('Forbidden', { status: 403 });
+        return new Response('Forbidden', { status: 403, headers: SECURITY_HEADERS });
       }
       return new Response(null, {
         status: 204,
-        headers: { ...corsHeaders(env), 'Cache-Control': 'no-store' },
+        headers: { ...corsHeaders(env), ...SECURITY_HEADERS, 'Cache-Control': 'no-store' },
       });
     }
 
@@ -556,6 +585,10 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
 
       if (Number(request.headers.get('Content-Length')) > 200000) {
         return fail(env, 413, 'TOO_LARGE', '邮件请求过大。');
+      }
+      const contentType = request.headers.get('Content-Type') || '';
+      if (!/^application\/json\b/i.test(contentType)) {
+        return fail(env, 415, 'UNSUPPORTED_MEDIA_TYPE', '请求必须使用 application/json。');
       }
       let body;
       try {

@@ -79,11 +79,37 @@ test('the public shell uses no inline scripts, inline styles, or third-party ass
   assert.equal(/<style[\s>]/i.test(notFound), false);
   assert.equal(/\sstyle="/i.test(html), false);
   assert.equal(/\son\w+=/i.test(html), false);
-  assert.equal(/https?:\/\/(?!www\.w3\.org)/i.test(html), false);
+  // 唯一的第三方来源是声明在 CSP 中的邮件 API 地址。
+  const withoutApiOrigin = html.replace(/https:\/\/voice-knowledge-cards\.zhangyuanhaoqwd\.workers\.dev/g, '');
+  assert.equal(/https?:\/\/(?!www\.w3\.org)/i.test(withoutApiOrigin), false);
   assert.match(html, /src="local-card\.js\?v=[^"]+"/);
   assert.match(html, /src="record-store\.js\?v=[^"]+"/);
   assert.match(html, /src="app\.js\?v=[^"]+"/);
   assert.match(html, /href="styles\.css\?v=[^"]+"/);
+});
+
+test('static pages declare a meta content security policy', () => {
+  const setup = fs.readFileSync(path.join(root, 'public', 'setup.html'), 'utf8');
+  const policies = [];
+  for (const page of [html, notFound, setup]) {
+    const match = page.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/);
+    assert.ok(match, '每个页面都需要 CSP meta');
+    const policy = match[1];
+    policies.push(policy);
+    assert.match(policy, /default-src 'self'/);
+    assert.match(policy, /script-src 'self'/);
+    assert.match(policy, /object-src 'none'/);
+    assert.match(policy, /base-uri 'none'/);
+  }
+  for (const policy of policies) {
+    assert.equal(policy.includes("'unsafe-inline'"), false);
+    assert.equal(policy.includes("'unsafe-eval'"), false);
+    // frame-ancestors 在 meta 中无效，只由响应头提供。
+    assert.equal(policy.includes('frame-ancestors'), false);
+  }
+  const apiOrigin = 'https:\\/\\/voice-knowledge-cards\\.zhangyuanhaoqwd\\.workers\\.dev';
+  assert.match(html, new RegExp(`connect-src[^;]*${apiOrigin}`));
+  assert.match(setup, new RegExp(`connect-src[^;]*${apiOrigin}`));
 });
 
 test('the stylesheet includes a mobile layout and reduced-motion support', () => {

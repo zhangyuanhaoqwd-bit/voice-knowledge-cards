@@ -121,6 +121,7 @@ npm start
 | `PORT` | 否 | 服务端口，默认 `3000` |
 | `HOST` | 否 | 监听地址，默认 `0.0.0.0` |
 | `TRUST_PROXY` | 线上建议 | 反向代理后设为 `true`，否则所有访客共享代理 IP 的限流桶 |
+| `ALLOWED_ORIGIN` | 否 | 固定允许的浏览器来源，例如 `https://your-app.vercel.app`；留空时按请求 Host 校验。跨源 POST 一律 403 |
 | `NODE_ENV` | 线上建议 | 设为 `production` 启用 HSTS |
 | `AI_API_KEY` | 否 | OpenAI 兼容 API Key；不填则使用本地整理 |
 | `AI_BASE_URL` | 否 | 默认 `https://api.deepseek.com` |
@@ -235,8 +236,10 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 - 后端无数据库、无文件写入；邮件附件在请求内生成。
 - 所有卡片内容在插入页面前使用 `textContent`；邮件和 Markdown 均转义用户文本。
 - 请求体限制 120 KB、转录限制 30,000 字、AI 超时 45 秒、邮件超时 30 秒。
-- CSP、`X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy`、`Permissions-Policy` 等安全头由服务端设置。
-- 生成卡片每 IP 10 分钟最多 40 次；发送邮件每 IP 15 分钟最多 6 次。限流在进程内存中，多实例部署需换成 Redis 等共享存储。
+- CSP、`X-Frame-Options: DENY`、`nosniff`、`Referrer-Policy`、`Permissions-Policy`、`X-Permitted-Cross-Domain-Policies` 等安全头由服务端设置；GitHub Pages 无法下发响应头，改用页面内 `meta` CSP，默认只允许自身资源与邮件 API 域名。
+- 浏览器发起的 POST 会校验 `Origin`：同源放行，跨源直接 403；`ALLOWED_ORIGIN` 可把白名单固定为一个显式地址。curl 等服务端调用不带 `Origin`，仍受限流保护。
+- Worker 只接受 `application/json`，统一返回安全响应头，并在隔离区内存中额外限流，避免边缘缓存失效时失去保护。
+- 生成卡片每 IP 10 分钟最多 40 次；发送邮件每 IP 15 分钟最多 6 次。限流在进程内存中，多实例部署需换成 Redis 等共享存储；限流桶数量有上限，避免伪造转发 IP 撑爆内存。
 - 不接受跨域 CORS；邮件和 AI 凭据只存在服务端环境变量。
 
 > **真实边界说明**：Chrome / Edge 等的浏览器内置语音识别可能由浏览器厂商在云端处理音频，具体以其隐私政策为准。本应用自身不会接收或保存音频。完全离线识别取决于浏览器/系统是否提供本地识别能力。

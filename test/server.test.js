@@ -94,9 +94,14 @@ test('the public page is served with strict security headers', async () => {
   assert.match(response.headers.get('content-type'), /text\/html/);
   assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.match(
+    response.headers.get('content-security-policy'),
+    /connect-src 'self' https:\/\/voice-knowledge-cards\.zhangyuanhaoqwd\.workers\.dev/,
+  );
   assert.match(response.headers.get('permissions-policy'), /microphone=\(self\)/);
   assert.equal(response.headers.get('x-powered-by'), null);
   assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  assert.equal(response.headers.get('x-permitted-cross-domain-policies'), 'none');
   const html = await response.text();
   assert.match(html, /录音转知识卡片/);
   assert.match(html, /开始录制/);
@@ -265,4 +270,46 @@ test('email API accepts up to five summary-only cards and strips original transc
   assert.equal(result.response.status, 200); assert.equal(lastMailRequest.cards.length, 5); assert.equal(lastMailRequest.cards[0].transcript, undefined);
   const invalid = await jsonRequest(mockBase, '/api/send-email', { to: 'test@example.com', cards: cards.concat(cards[0]) });
   assert.equal(invalid.response.status, 422);
+});
+
+function postFrom(base, path, origin, body) {
+  return fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify(body),
+  });
+}
+
+test('browser POSTs from another origin are rejected before any work starts', async () => {
+  const ownOrigin = defaultBase;
+  const blocked = await postFrom(defaultBase, '/api/card', 'https://evil.example', {
+    transcript: SAMPLE,
+  });
+  assert.equal(blocked.status, 403);
+  assert.equal((await blocked.json()).error.code, 'ORIGIN_NOT_ALLOWED');
+
+  const allowed = await postFrom(defaultBase, '/api/card', ownOrigin, { transcript: SAMPLE });
+  assert.equal(allowed.status, 200);
+
+  // 非浏览器客户端（无 Origin）仍然可用，靠限流兜底。
+  const cli = await jsonRequest(defaultBase, '/api/card', { transcript: SAMPLE });
+  assert.equal(cli.response.status, 200);
+});
+
+test('ALLOWED_ORIGIN pins the only accepted browser origin', async () => {
+  const app = createApp({ env: { ALLOWED_ORIGIN: 'https://app.example' } });
+  const { server, base } = await listen(app);
+  try {
+    const blocked = await postFrom(base, '/api/card', 'https://evil.example', {
+      transcript: SAMPLE,
+    });
+    assert.equal(blocked.status, 403);
+
+    const allowed = await postFrom(base, '/api/card', 'https://app.example', {
+      transcript: SAMPLE,
+    });
+    assert.equal(allowed.status, 200);
+  } finally {
+    await close(server);
+  }
 });

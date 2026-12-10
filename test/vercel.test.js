@@ -23,5 +23,6 @@ test('Vercel config limits API duration and applies security headers to static a
   assert.match(headers.get('Content-Security-Policy'), /script-src 'self'/);
   assert.match(headers.get('Permissions-Policy'), /microphone=\(self\)/);
   assert.equal(headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(headers.get('X-Permitted-Cross-Domain-Policies'), 'none');
   assert.match(headers.get('Strict-Transport-Security'), /includeSubDomains/);
 });

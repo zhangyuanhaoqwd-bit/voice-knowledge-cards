@@ -370,8 +370,11 @@ curl -I https://<你的域名>/
 - `Content-Security-Policy`
 - `X-Frame-Options: DENY`
 - `X-Content-Type-Options: nosniff`
+- `X-Permitted-Cross-Domain-Policies: none`
 - `Permissions-Policy: microphone=(self), ...`
 - `Strict-Transport-Security`（`NODE_ENV=production` 时）
+
+> GitHub Pages 无法自定义响应头，静态页面改用 `<meta http-equiv="Content-Security-Policy">` 提供页面级 CSP（`frame-ancestors` 只支持响应头，因此页面内不声明）。
 
 ### 功能验收
 

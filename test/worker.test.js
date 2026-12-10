@@ -258,3 +258,55 @@ test('Worker rejects a sixth card and invalid members before connecting SMTP', a
   }
   assert.equal(connects, 0);
 });
+
+test('Worker requires JSON bodies and returns hardening headers', async () => {
+  const worker = await loadWorker();
+  const plain = await worker.fetch(
+    request('/api/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ to: 'recipient@example.com' }),
+    }),
+    smtpEnv(),
+  );
+  assert.equal(plain.status, 415);
+  assert.equal((await plain.json()).error.code, 'UNSUPPORTED_MEDIA_TYPE');
+
+  const config = await worker.fetch(request('/api/config'), env());
+  assert.equal(config.headers.get('x-frame-options'), 'DENY');
+  assert.equal(config.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(config.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(config.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.match(config.headers.get('permissions-policy'), /camera=\(\)/);
+});
+
+test('Worker rate-limits repeat sends from one client address', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async () => ({ send: async () => {}, close: async () => {} }),
+  } }) });
+  const ip = '203.0.113.77';
+  const body = JSON.stringify({
+    to: 'recipient@example.com',
+    card: {
+      title: '限流测试', summaryPoints: ['要点'], transcript: '用于验证限流的原始转录。',
+      recordedAt: '2026-12-08T12:00:00.000Z', timeZone: 'Asia/Shanghai', durationSeconds: 10,
+    },
+  });
+  const statuses = [];
+  for (let i = 0; i < 7; i += 1) {
+    const response = await worker.fetch(
+      new Request('https://worker.example.test/api/send-email', {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+        body,
+      }),
+      smtpEnv(),
+    );
+    statuses.push(response.status);
+    if (response.status === 429) {
+      assert.equal((await response.json()).error.code, 'RATE_LIMITED');
+    }
+  }
+  assert.deepEqual(statuses, [200, 200, 200, 200, 200, 200, 429]);
+});

@@ -26,12 +26,12 @@ const {
 const { validateCards } = require('./lib/card-package.cjs');
 const DEFAULT_MAX_RECORDING_SECONDS = 60 * 60;
 
-function createRateLimiter({ windowMs, max, message }) {
+function createRateLimiter({ windowMs, max, message, maxBuckets = 10000 }) {
   const buckets = new Map();
   let lastCleanup = Date.now();
 
-  function cleanup(now) {
-    if (now - lastCleanup < windowMs) return;
+  function cleanup(now, force = false) {
+    if (!force && now - lastCleanup < windowMs) return;
     lastCleanup = now;
     for (const [key, bucket] of buckets) {
       if (bucket.resetAt <= now) buckets.delete(key);
@@ -44,6 +44,14 @@ function createRateLimiter({ windowMs, max, message }) {
     const key = req.ip || req.socket.remoteAddress || 'unknown';
     let bucket = buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
+      // Bound memory when a spoofable forwarded IP creates unbounded keys.
+      if (buckets.size >= maxBuckets) {
+        cleanup(now, true);
+        if (buckets.size >= maxBuckets) {
+          const oldest = buckets.keys().next().value;
+          if (oldest !== undefined) buckets.delete(oldest);
+        }
+      }
       bucket = { count: 0, resetAt: now + windowMs };
       buckets.set(key, bucket);
     }
@@ -81,7 +89,7 @@ function securityHeaders(env) {
         "style-src 'self'",
         "img-src 'self' data:",
         "font-src 'self'",
-        "connect-src 'self'",
+        "connect-src 'self' https://voice-knowledge-cards.zhangyuanhaoqwd.workers.dev",
         "media-src 'none'",
         "worker-src 'none'",
         "manifest-src 'self'",
@@ -96,11 +104,24 @@ function securityHeaders(env) {
     );
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
     if (String(env.NODE_ENV || '').toLowerCase() === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     return next();
+  };
+}
+
+function sameOriginGuard(env) {
+  const allowed = String(env.ALLOWED_ORIGIN || '').trim().replace(/\/+$/, '');
+  return function guard(req, res, next) {
+    const origin = req.get('origin');
+    // curl、服务端调用等非浏览器客户端不带 Origin。
+    if (!origin) return next();
+    const expected = allowed || `${req.protocol}://${req.get('host')}`;
+    if (origin === expected) return next();
+    return friendlyError(res, 403, 'ORIGIN_NOT_ALLOWED', '请求来源不被允许。');
   };
 }
 
@@ -119,6 +140,8 @@ function createApp(options = {}) {
 
   app.use(securityHeaders(env));
   app.use(express.json({ limit: '120kb', strict: true }));
+
+  const sameOrigin = sameOriginGuard(env);
 
   const cardLimiter = createRateLimiter({
     windowMs: 10 * 60 * 1000,
@@ -157,7 +180,7 @@ function createApp(options = {}) {
     });
   });
 
-  app.post('/api/card', cardLimiter, async (req, res) => {
+  app.post('/api/card', sameOrigin, cardLimiter, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const body = req.body || {};
@@ -222,7 +245,7 @@ function createApp(options = {}) {
     }
   });
 
-  app.post('/api/send-email', mailLimiter, async (req, res) => {
+  app.post('/api/send-email', sameOrigin, mailLimiter, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
       const body = req.body || {};
