@@ -11,7 +11,7 @@
  */
 
 import packages from '../../lib/card-package.cjs';
-const { validateCards, buildPackage } = packages;
+const { validateCards, buildPackage, isValidFormat, normalizeFormat } = packages;
 const MAX_TRANSCRIPT_CHARS = 30000;
 const MAX_POINTS = 6;
 const RATE_LIMIT = 6;
@@ -398,7 +398,7 @@ function base64Bytes(bytes) {
   return btoa(binary);
 }
 
-async function sendWithSmtp({ to, card, cards, env }, loadMailer) {
+async function sendWithSmtp({ to, card, cards, format, env }, loadMailer) {
   const { WorkerMailer } = await loadMailer();
   const payload = {
     from: senderAddress(env.MAIL_FROM),
@@ -413,9 +413,9 @@ async function sendWithSmtp({ to, card, cards, env }, loadMailer) {
     }],
   };
   if (cards) {
-    const bundle = buildPackage(cards);
+    const bundle = buildPackage(cards, format);
     Object.assign(payload, { subject: bundle.subject, text: bundle.text, html: bundle.html,
-      attachments: [{ filename: bundle.filename, content: base64Bytes(bundle.bytes), mimeType: 'application/zip' }] });
+      attachments: [{ filename: bundle.filename, content: base64Bytes(bundle.bytes), mimeType: bundle.mimeType || 'application/zip' }] });
   }
   if (isValidEmail(env.MAIL_REPLY_TO)) payload.reply = normalizeEmail(env.MAIL_REPLY_TO);
   const mailer = await WorkerMailer.connect(smtpConfig(env));
@@ -473,7 +473,7 @@ async function isRateLimited(request) {
   }
 }
 
-async function sendWithResend({ to, card, cards, env }) {
+async function sendWithResend({ to, card, cards, format, env }) {
   if (!mailConfigured(env)) {
     const error = new Error('MAIL_NOT_CONFIGURED');
     error.code = 'MAIL_NOT_CONFIGURED';
@@ -494,9 +494,9 @@ async function sendWithResend({ to, card, cards, env }) {
     attachments: [{ filename, content: base64Encode(markdown) }],
   };
   if (cards) {
-    const bundle = buildPackage(cards);
+    const bundle = buildPackage(cards, format);
     Object.assign(payload, { subject: bundle.subject, text: bundle.text, html: bundle.html,
-      attachments: [{ filename: bundle.filename, content: base64Bytes(bundle.bytes) }] });
+      attachments: [{ filename: bundle.filename, content: base64Bytes(bundle.bytes), contentType: bundle.mimeType || 'application/zip' }] });
   }
   if (env.MAIL_REPLY_TO && isValidEmail(env.MAIL_REPLY_TO)) {
     payload.reply_to = normalizeEmail(env.MAIL_REPLY_TO);
@@ -601,6 +601,10 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
         return fail(env, 400, 'INVALID_JSON', '请求格式不正确。');
       }
 
+      if (!isValidFormat(body && body.format)) {
+        return fail(env, 422, 'INVALID_FORMAT', '不支持的附件格式，请选择 Markdown、Anki 或 Zettelkasten。');
+      }
+      const attachmentFormat = normalizeFormat(body && body.format);
       const to = normalizeEmail(body && body.to);
       if (!isValidEmail(to)) {
         return fail(env, 422, 'INVALID_EMAIL', '邮箱格式不正确，请检查后重试。');
@@ -621,8 +625,8 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
 
       try {
         const result = mailProvider(env) === 'smtp'
-          ? await sendWithSmtp({ to, card, cards, env }, loadMailer)
-          : await sendWithResend({ to, card, cards, env });
+          ? await sendWithSmtp({ to, card, cards, format: attachmentFormat, env }, loadMailer)
+          : await sendWithResend({ to, card, cards, format: attachmentFormat, env });
         return json(
           {
             ok: true,

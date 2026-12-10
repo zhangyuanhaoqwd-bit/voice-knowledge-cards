@@ -60,8 +60,8 @@ before(async () => {
         model: null,
       };
     },
-    sendEmail: async ({ to, card, cards }) => {
-      lastMailRequest = { to, card, cards };
+    sendEmail: async ({ to, card, cards, format }) => {
+      lastMailRequest = { to, card, cards, format };
       return { provider: 'test', id: 'message-1' };
     },
   });
@@ -312,4 +312,15 @@ test('ALLOWED_ORIGIN pins the only accepted browser origin', async () => {
   } finally {
     await close(server);
   }
+});
+
+test('email API forwards the requested attachment format', async () => {
+  const card = buildLocalCard({ transcript: SAMPLE, recordedAt: RECORDED_AT, timeZone: 'Asia/Shanghai', durationSeconds: 42 });
+  const ok = await jsonRequest(mockBase, '/api/send-email', { to: 'person@example.com', card, format: 'zettel' });
+  assert.equal(ok.response.status, 200);
+  assert.equal(lastMailRequest.format, 'zettel');
+
+  const bad = await jsonRequest(mockBase, '/api/send-email', { to: 'person@example.com', card, format: 'pdf' });
+  assert.equal(bad.response.status, 422);
+  assert.equal(bad.data.error.code, 'INVALID_FORMAT');
 });

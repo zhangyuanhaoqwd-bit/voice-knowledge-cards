@@ -26,3 +26,43 @@ test('valid ZIP contains five numbered UTF-8 Markdown files and no original tran
   assert.equal(entries.length, 5); entries.forEach((entry, i) => { assert.equal(entry.filename, `knowledge-card-0${i + 1}.md`); assert.match(entry.text, /第一条摘要/); assert.doesNotMatch(entry.text, /PRIVATE-TRANSCRIPT|<script>/); });
   assert.doesNotMatch(payload.html, /<script>/); assert.doesNotMatch(payload.text, /PRIVATE-TRANSCRIPT/); assert.match(payload.subject, /5 张/);
 });
+
+test('package builder renders Anki and Zettelkasten attachments per format', () => {
+  const { buildPackage, isValidFormat } = require('../lib/card-package.cjs');
+  const card = {
+    title: '发布计划', summaryPoints: ['要点一', '要点二'], tags: ['发布'],
+    recordedAtLabel: '2026-12-10 15:00', recordedAt: '2026-12-10T07:00:00.000Z', durationSeconds: 60,
+  };
+
+  assert.equal(isValidFormat('anki'), true);
+  assert.equal(isValidFormat('pdf'), false);
+
+  const ankiSingle = buildPackage([card], 'anki');
+  assert.equal(ankiSingle.filename, 'knowledge-card-01.txt');
+  assert.match(ankiSingle.mimeType, /tab-separated-values/);
+  const ankiText = Buffer.from(ankiSingle.bytes).toString('utf8');
+  assert.match(ankiText, /^#separator:tab\n#html:false\n#tags column:4\n/);
+  assert.match(ankiText, /第 1 条要点是什么/);
+
+  const ankiMany = buildPackage([card, card], 'anki');
+  assert.equal(ankiMany.filename, 'knowledge-cards-anki.zip');
+  const ankiZip = Buffer.from(ankiMany.bytes).toString('latin1');
+  assert.match(ankiZip, /knowledge-card-01\.txt/);
+  assert.match(ankiZip, /knowledge-card-02\.txt/);
+
+  const zettel = buildPackage([card], 'zettel');
+  assert.match(zettel.filename, /^zettel-01-.*\.md$/);
+  const note = Buffer.from(zettel.bytes).toString('utf8');
+  assert.match(note, /^---\nid: \d{8}-/);
+  assert.match(note, /\ntype: permanent-note\n/);
+  assert.match(note, /- \[\[发布\]\]/);
+
+  const zettelMany = buildPackage([card, card], 'zettel');
+  assert.equal(zettelMany.filename, 'knowledge-cards-zettel.zip');
+  const zettelZip = Buffer.from(zettelMany.bytes).toString('latin1');
+  assert.match(zettelZip, /zettel-01-/);
+  assert.match(zettelZip, /zettel-02-/);
+
+  const fallback = buildPackage([card], 'unknown');
+  assert.equal(fallback.filename, 'knowledge-card-01.md');
+});

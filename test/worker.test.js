@@ -328,3 +328,26 @@ test('Worker preflight reflects requested headers so Safari cache modes pass', a
   assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
   assert.equal(response.headers.get('access-control-allow-headers'), 'cache-control,pragma,accept');
 });
+
+test('Worker sends the requested attachment format and rejects unknown formats', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  let payload;
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async () => ({ send: async (value) => { payload = value; }, close: async () => {} }),
+  } }) });
+
+  const ok = await worker.fetch(smtpRequest({
+    format: 'anki',
+    cards: [{ title: '格式测试', summaryPoints: ['要点一'], tags: ['测试'] }],
+    card: undefined,
+  }), smtpEnv());
+  assert.equal(ok.status, 200);
+  assert.match(payload.attachments[0].filename, /\.txt$/);
+  assert.match(payload.attachments[0].mimeType, /tab-separated-values/);
+  const text = Buffer.from(payload.attachments[0].content, 'base64').toString('utf8');
+  assert.match(text, /^#separator:tab/);
+
+  const bad = await worker.fetch(smtpRequest({ format: 'pdf' }), smtpEnv());
+  assert.equal(bad.status, 422);
+  assert.equal((await bad.json()).error.code, 'INVALID_FORMAT');
+});

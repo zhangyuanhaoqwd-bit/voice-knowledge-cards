@@ -16,6 +16,8 @@
   const Formats = window.VoiceCardFormats || null;
   const MAX_STORED_RECORDS = (Records && Records.MAX_RECORDS) || 20;
   const PACKAGE_CARDS_PER_EMAIL = 5;
+  const FORMAT_KEY = 'voice-knowledge-card:format';
+  const FORMATS = ['markdown', 'anki', 'zettel'];
 
   const SCREENS = ['home', 'record', 'card', 'mail', 'storage'];
 
@@ -194,6 +196,7 @@
     toastTimer: null,
     requestController: null,
     screen: 'home',
+    exportFormat: 'markdown',
     configLoaded: false,
     configPromise: null,
     configInFlight: false,
@@ -252,7 +255,7 @@
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-format', 'export-hint', 'copy-md-label', 'download-md-label',
-      'library-export-format', 'library-export-hint', 'export-library', 'copy-library',
+      'mail-format', 'mail-format-hint', 'library-export-format', 'library-export-hint', 'export-library', 'copy-library',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -1493,7 +1496,7 @@
       const response = await fetch(apiUrl('/api/send-email'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ to: email, cards: [mailCard(state.card)] }),
+        body: JSON.stringify({ to: email, cards: [mailCard(state.card)], format: state.exportFormat }),
         signal: controller.signal,
       });
       const data = await readJson(response);
@@ -1630,8 +1633,36 @@
     zettel: 'Obsidian / Logseq 可用的原子笔记，含唯一 ID、标签与关联建议。',
   };
 
+  function readStoredFormat() {
+    try {
+      const value = window.localStorage.getItem(FORMAT_KEY);
+      return FORMATS.includes(value) ? value : 'markdown';
+    } catch {
+      return 'markdown';
+    }
+  }
+
+  function persistFormat(format) {
+    try {
+      window.localStorage.setItem(FORMAT_KEY, format);
+    } catch {
+      // 隐私模式下写入失败时仅本次会话生效。
+    }
+  }
+
+  function setExportFormat(format, options = {}) {
+    state.exportFormat = FORMATS.includes(format) ? format : 'markdown';
+    if (options.persist !== false) persistFormat(state.exportFormat);
+    for (const select of [el.exportFormat, el.mailFormat, el.libraryExportFormat]) {
+      if (select && select.value !== state.exportFormat) select.value = state.exportFormat;
+    }
+    updateExportControls();
+    updateLibraryExportHint();
+    updateButtons();
+  }
+
   function currentExport() {
-    const format = el.exportFormat ? el.exportFormat.value : 'markdown';
+    const format = state.exportFormat;
     if (Formats && state.card) return Formats.buildExport(state.card, format, state.markdown);
     return {
       format: 'markdown',
@@ -1643,7 +1674,7 @@
   }
 
   function updateExportControls() {
-    const format = el.exportFormat ? el.exportFormat.value : 'markdown';
+    const format = state.exportFormat;
     const labels = {
       markdown: { copy: '复制 Markdown', download: '下载 .md' },
       anki: { copy: '复制 Anki 卡片', download: '下载 .txt' },
@@ -1652,6 +1683,13 @@
     if (el.copyMdLabel) el.copyMdLabel.textContent = labels.copy;
     if (el.downloadMdLabel) el.downloadMdLabel.textContent = labels.download;
     if (el.exportHint) el.exportHint.textContent = EXPORT_HINTS[format] || EXPORT_HINTS.markdown;
+    if (el.mailFormatHint) {
+      el.mailFormatHint.textContent = {
+        markdown: '附件为 Markdown；多张卡片打包为 ZIP，每张一个 .md 文件。',
+        anki: '附件为 Anki 卡片（TSV）；多张卡片打包为 ZIP，每张一个 .txt，可分别导入 Anki。',
+        zettel: '附件为 Zettelkasten 原子笔记；多张卡片打包为 ZIP，每张一个 .md 文件。',
+      }[format] || '';
+    }
   }
 
   async function writeClipboard(text) {
@@ -1723,8 +1761,7 @@
 
   function currentLibraryExport() {
     if (!Formats) return null;
-    const format = el.libraryExportFormat ? el.libraryExportFormat.value : 'markdown';
-    return Formats.buildBatch(storedCards(), format);
+    return Formats.buildBatch(storedCards(), state.exportFormat);
   }
 
   function downloadLibraryExport() {
@@ -1749,7 +1786,7 @@
 
   function updateLibraryExportHint() {
     if (!el.libraryExportHint) return;
-    const format = el.libraryExportFormat ? el.libraryExportFormat.value : 'markdown';
+    const format = state.exportFormat;
     el.libraryExportHint.textContent = {
       markdown: '把全部已保存卡片合并为一个 Markdown 文件（含要点与原始转录），便于归档。',
       anki: '合并为一份 Anki 导入文件（.txt，制表符分隔），每张卡片含总览卡与要点卡。',
@@ -1787,7 +1824,8 @@
     el.transcript.addEventListener('input', handleTranscriptInput);
     el.clearBtn.addEventListener('click', handleClear);
     el.copyMd.addEventListener('click', copyMarkdown);
-    if (el.exportFormat) el.exportFormat.addEventListener('change', updateExportControls);
+    if (el.exportFormat) el.exportFormat.addEventListener('change', () => setExportFormat(el.exportFormat.value));
+    if (el.mailFormat) el.mailFormat.addEventListener('change', () => setExportFormat(el.mailFormat.value));
     el.downloadMd.addEventListener('click', downloadMarkdown);
     if (el.copyMail) el.copyMail.addEventListener('click', copyMailDraft);
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
@@ -2104,7 +2142,7 @@
         try {
           const response = await fetch(apiUrl('/api/send-email'), { method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ to: email, cards: batch }), signal: controller.signal });
+            body: JSON.stringify({ to: email, cards: batch, format: state.exportFormat }), signal: controller.signal });
           const data = await readJson(response);
           if (!response.ok || !data || !data.ok) throw new Error((data && data.error && data.error.message) || '发送失败，记录已保留。');
         } finally {
@@ -2146,7 +2184,7 @@
     el.saveDocument.addEventListener('click', saveCurrentDocument);
     if (el.exportLibrary) el.exportLibrary.addEventListener('click', downloadLibraryExport);
     if (el.copyLibrary) el.copyLibrary.addEventListener('click', copyLibraryExport);
-    if (el.libraryExportFormat) el.libraryExportFormat.addEventListener('change', updateLibraryExportHint);
+    if (el.libraryExportFormat) el.libraryExportFormat.addEventListener('change', () => setExportFormat(el.libraryExportFormat.value));
     el.resolveCapacity.addEventListener('click', resolvePendingRecord);
     el.newDocument.addEventListener('click', async () => {
       if (libraryBusy()) return;
@@ -2180,6 +2218,10 @@
 
   function init() {
     cacheElements();
+    state.exportFormat = readStoredFormat();
+    for (const select of [el.exportFormat, el.mailFormat, el.libraryExportFormat]) {
+      if (select) select.value = state.exportFormat;
+    }
     initTabs();
     initLibrary();
     initWaveform();

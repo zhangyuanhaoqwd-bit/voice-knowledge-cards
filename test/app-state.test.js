@@ -38,7 +38,7 @@ function app(options = {}) {
   if (options.loadLocal) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/local-card.js'), 'utf8'), context);
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
-      handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript };
+      handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -346,4 +346,28 @@ test('bundle keeps every record when a later email batch fails', async () => {
   assert.equal(call, 2);
   assert.equal(store.list().length, 7);
   assert.match(instance.el.storageFeedback.textContent, /已发出 5 张/);
+});
+
+test('format choice is global and included in email requests', async () => {
+  let captured;
+  const instance = app({ fetch: async (_, options) => {
+    captured = JSON.parse(options.body);
+    return { ok: true, json: async () => ({ ok: true }) };
+  } });
+  const store = storeWith(2);
+  packageInstance(instance, store);
+  instance.el.exportFormat = element();
+  instance.el.mailFormat = element();
+  instance.el.libraryExportFormat = element();
+  instance.el.libraryExportHint = element();
+
+  instance.setExportFormat('anki');
+  assert.equal(instance.state.exportFormat, 'anki');
+  assert.equal(instance.el.exportFormat.value, 'anki');
+  assert.equal(instance.el.mailFormat.value, 'anki');
+  assert.equal(instance.el.libraryExportFormat.value, 'anki');
+
+  assert.equal(await instance.sendStoredPackage(), true);
+  assert.equal(captured.format, 'anki');
+  assert.equal(captured.cards.length, 2);
 });

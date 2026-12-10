@@ -23,7 +23,7 @@ const {
   sendKnowledgeCardEmail: defaultSendEmail,
 } = require('./lib/email');
 
-const { validateCards } = require('./lib/card-package.cjs');
+const { validateCards, isValidFormat, normalizeFormat } = require('./lib/card-package.cjs');
 const DEFAULT_MAX_RECORDING_SECONDS = 60 * 60;
 
 function createRateLimiter({ windowMs, max, message, maxBuckets = 10000 }) {
@@ -254,6 +254,11 @@ function createApp(options = {}) {
         return friendlyError(res, 422, 'INVALID_EMAIL', '邮箱格式不正确，请检查后重试。');
       }
 
+      if (!isValidFormat(body.format)) {
+        return friendlyError(res, 422, 'INVALID_FORMAT', '不支持的附件格式，请选择 Markdown、Anki 或 Zettelkasten。');
+      }
+      const format = normalizeFormat(body.format);
+
       const cards = body.cards === undefined ? undefined : validateCards(body.cards);
       const card = cards === undefined ? validateCardForEmail(body.card) : null;
       if (!card && !cards) {
@@ -265,7 +270,7 @@ function createApp(options = {}) {
         );
       }
 
-      const result = await sendEmail({ to, card, cards, env });
+      const result = await sendEmail({ to, card, cards, format, env });
       return res.json({
         ok: true,
         provider: result.provider,
