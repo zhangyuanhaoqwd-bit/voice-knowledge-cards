@@ -234,7 +234,7 @@ test('Worker sends a Resend request with a server-built Markdown attachment', as
   }
 });
 
-test('Worker sends five summary cards as one ZIP email without original transcripts', async () => {
+test('Worker sends ten summary cards as one ZIP email without original transcripts', async () => {
   const { createWorker } = await import('../worker/src/index.js');
   let payload, closed = false;
   const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
@@ -250,10 +250,33 @@ test('Worker sends five summary cards as one ZIP email without original transcri
   assert.equal(config.cardPackageVersion, 1); assert.equal(config.maxRecordingSeconds, 3600);
 });
 
-test('Worker rejects a sixth card and invalid members before connecting SMTP', async () => {
+test('Worker sends selected transcripts as a document ZIP and rejects blank documents', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  let payload;
+  const worker = createWorker({ loadMailer: async () => ({ WorkerMailer: {
+    connect: async () => ({ send: async value => { payload = value; }, close: async () => {} }),
+  } }) });
+  const documents = [
+    { name: '访谈一', content: '今天聊了产品和团队。', recordedAtLabel: '2026-12-10' },
+    { name: '访谈二', content: '复盘上线的三个问题。' },
+  ];
+  const response = await worker.fetch(smtpRequest({ documents, card: undefined }), smtpEnv());
+  assert.equal(response.status, 200);
+  assert.match(payload.subject, /2 份/);
+  assert.equal(payload.attachments[0].filename, 'transcripts.zip');
+  const bytes = Buffer.from(payload.attachments[0].content, 'base64');
+  assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+  assert.match(bytes.toString('utf8'), /复盘上线的三个问题。/);
+
+  const invalid = await worker.fetch(smtpRequest({ documents: [{ name: '空文档', content: '   ' }], card: undefined }), smtpEnv());
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json()).error.code, 'INVALID_DOCUMENTS');
+});
+
+test('Worker rejects an eleventh card and invalid members before connecting SMTP', async () => {
   const { createWorker } = await import('../worker/src/index.js'); let connects = 0;
   const worker = createWorker({ loadMailer: async () => { connects++; throw new Error('should not connect'); } });
-  for (const cards of [[], Array(6).fill({ title: 'a', summaryPoints: ['b'] }), [{ title: '空摘要', summaryPoints: [] }]]) {
+  for (const cards of [[], Array(11).fill({ title: 'a', summaryPoints: ['b'] }), [{ title: '空摘要', summaryPoints: [] }]]) {
     const response = await worker.fetch(smtpRequest({ cards, card: undefined }), smtpEnv()); assert.equal(response.status, 422);
   }
   assert.equal(connects, 0);

@@ -150,6 +150,9 @@
   const state = {
     phase: 'idle',
     store: null,
+    cardStore: null,
+    selectedCards: new Set(),
+    selectedDocs: new Set(),
     activeId: null,
     documentName: '',
     segments: null,
@@ -256,8 +259,8 @@
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-hint', 'copy-md-label', 'download-md-label',
-      'mail-format', 'mail-format-hint',
-      'card-format', 'card-list', 'card-count', 'card-feedback',
+      'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards',
+      'select-all-docs', 'mail-selection-summary', 'goto-cards', 'goto-docs', 'clear-selection',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -372,25 +375,11 @@
     if (el.regenBtn) {
       el.regenBtn.disabled = busy || state.isRecording || !hasText;
     }
-    if (el.sendBtn) {
-      el.sendBtn.disabled =
-        !state.card || busy || !state.configLoaded || state.isDirty || !state.lastGeneratedTranscript;
-      el.sendBtn.setAttribute('aria-busy', state.isSending ? 'true' : 'false');
-      el.sendBtn.classList.toggle('is-sending', state.isSending);
-      const label = el.sendBtn.querySelector('.send-label');
-      if (label) {
-        label.textContent = state.isSending
-          ? '处理中…'
-          : !state.configLoaded
-            ? '检测邮件能力…'
-          : state.staticMode || state.mailConfigured === false
-            ? '准备邮件草稿'
-            : '发送到邮箱';
-      }
-    }
+    updateSendButton();
     updateTabBadges();
     updateExportControls();
     updateLibraryButtons();
+    updateMailSelection();
     for (const button of [el.copyMd, el.downloadMd]) {
       if (button) button.disabled = !state.card || busy || state.isDirty;
     }
@@ -1206,6 +1195,102 @@
     renderCardLibrary();
   }
 
+  const MAIL_BATCH_LIMIT = 10;
+
+  function chunk(list, size) {
+    const out = [];
+    for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+    return out;
+  }
+
+  function cardPayload(record) {
+    return {
+      title: record.title,
+      summaryPoints: record.summaryPoints || [],
+      tags: record.tags || [],
+      recordedAtLabel: record.recordedAtLabel || '',
+      durationSeconds: record.durationSeconds || 0,
+    };
+  }
+
+  function documentPayload(record) {
+    return {
+      name: record.name,
+      content: record.transcript,
+      recordedAtLabel: typeof record.recordedAt === 'string' ? record.recordedAt.slice(0, 10) : '',
+    };
+  }
+
+  function syncSelectionWithStore() {
+    const cardIds = new Set(state.cardStore ? state.cardStore.list().map(item => item.id) : []);
+    const docIds = new Set(state.store ? state.store.list().map(item => item.id) : []);
+    for (const id of Array.from(state.selectedCards)) if (!cardIds.has(id)) state.selectedCards.delete(id);
+    for (const id of Array.from(state.selectedDocs)) if (!docIds.has(id)) state.selectedDocs.delete(id);
+    updateMailSelection();
+  }
+
+  function updateMailSelection() {
+    const cards = state.selectedCards.size;
+    const docs = state.selectedDocs.size;
+    if (el.mailSelectionSummary) {
+      el.mailSelectionSummary.textContent = cards || docs
+        ? `已勾选 ${cards} 张卡片、${docs} 份文档，发送时会按格式打包。`
+        : '未勾选内容，将发送当前卡片。';
+    }
+    if (el.clearSelection) el.clearSelection.hidden = !(cards || docs);
+    if (el.selectAllCards) el.selectAllCards.checked = cards > 0 && state.cardStore && cards === state.cardStore.list().length;
+    if (el.selectAllDocs) el.selectAllDocs.checked = docs > 0 && state.store && docs === state.store.list().length;
+    updateSendButton();
+  }
+
+  function toggleSelection(kind, id, checked) {
+    const set = kind === 'cards' ? state.selectedCards : state.selectedDocs;
+    if (checked) set.add(id); else set.delete(id);
+    const over = set.size > MAIL_BATCH_LIMIT;
+    if (over) {
+      set.delete(id);
+      showToast(`每封邮件最多 ${MAIL_BATCH_LIMIT} 条内容，请分次发送。`, { error: true });
+    }
+    updateMailSelection();
+    return !over;
+  }
+
+  function selectionPayloads() {
+    const cards = state.cardStore ? state.cardStore.list().filter(item => state.selectedCards.has(item.id)) : [];
+    const docs = state.store ? state.store.list().filter(item => state.selectedDocs.has(item.id)) : [];
+    const groups = new Map();
+    for (const card of cards) {
+      const format = card.format || 'markdown';
+      if (!groups.has(format)) groups.set(format, []);
+      groups.get(format).push(card);
+    }
+    const jobs = [];
+    for (const [format, list] of groups) {
+      for (const part of chunk(list, MAIL_BATCH_LIMIT)) jobs.push({ label: `${part.length} 张卡片`, body: { cards: part.map(cardPayload), format } });
+    }
+    for (const part of chunk(docs, MAIL_BATCH_LIMIT)) {
+      jobs.push({ label: `${part.length} 份文档`, body: { documents: part.map(documentPayload) } });
+    }
+    return { jobs, total: cards.length + docs.length };
+  }
+
+  async function postEmail(payload, signal) {
+    const response = await fetch(apiUrl('/api/send-email'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    const data = await readJson(response);
+    if (!response.ok || !data || !data.ok) {
+      throw new ApiError(
+        (data && data.error && data.error.message) || '邮件发送失败，请稍后重试。',
+        data && data.error ? data.error.code : null,
+      );
+    }
+    return data;
+  }
+
   function renderCardLibrary() {
     if (!el.cardList || !state.cardStore) return;
     const items = state.cardStore.list();
@@ -1221,6 +1306,14 @@
     const labels = { markdown: 'Markdown', anki: 'Anki', zettel: 'Zettelkasten' };
     items.forEach((record) => {
       const item = document.createElement('li');
+      const pick = document.createElement('input');
+      pick.type = 'checkbox';
+      pick.className = 'select-box';
+      pick.checked = state.selectedCards.has(record.id);
+      pick.setAttribute('aria-label', `勾选卡片 ${record.title}`);
+      pick.addEventListener('change', () => {
+        if (!toggleSelection('cards', record.id, pick.checked)) pick.checked = false;
+      });
       const head = document.createElement('strong');
       head.textContent = record.title;
       const meta = document.createElement('span');
@@ -1241,9 +1334,10 @@
         catch (error) { if (el.cardFeedback) el.cardFeedback.textContent = `删除失败：${error.message}`; }
       });
       actions.append(open, remove);
-      item.append(head, meta, actions);
+      item.append(pick, head, meta, actions);
       el.cardList.appendChild(item);
     });
+    syncSelectionWithStore();
   }
 
   function openStoredCard(record) {
@@ -1565,9 +1659,70 @@
     }
   }
 
+  async function sendSelection(email, selection) {
+    if (state.staticMode || state.mailConfigured === false) {
+      setEmailError('当前未连接邮件服务，勾选的内容需要可用邮件服务才能打包发送。');
+      setPhase('error', '当前未连接邮件服务，可先下载内容后手动发送。');
+      return;
+    }
+    if (!state.packageSupported) {
+      showSendResult('邮件服务尚未更新到新版，无法打包发送勾选内容。', true);
+      return;
+    }
+    clearEmailError();
+    hideWebmailLinks();
+    state.isSending = true;
+    state.isGenerating = false;
+    setPhase('sending');
+    if (el.sendResult) {
+      el.sendResult.hidden = true;
+      el.sendResult.textContent = '';
+      el.sendResult.classList.remove('is-error');
+    }
+    updateButtons();
+    let sent = 0;
+    try {
+      for (const job of selection.jobs) {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
+        try {
+          await postEmail({ to: email, ...job.body }, controller.signal);
+          sent += 1;
+        } finally {
+          window.clearTimeout(timer);
+        }
+      }
+      state.selectedCards.clear();
+      state.selectedDocs.clear();
+      renderCardLibrary();
+      renderLibrary();
+      setPhase('success', `已发送 ${selection.total} 条内容至 ${email}。`);
+      showSendResult(`已发送 ${selection.total} 条内容至 ${email}（共 ${sent} 封邮件，按格式分别打包）。`, false);
+      showToast('邮件已发送，请查收。');
+      if (el.cardBadge) el.cardBadge.textContent = 'SENT';
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'MAIL_NOT_CONFIGURED') {
+        activateStaticMode('服务端邮件未配置，暂时无法打包发送勾选内容。');
+        setPhase('ready', '服务端邮件未配置，已切换为邮件客户端模式。');
+        return;
+      }
+      const message = error && error.name === 'AbortError'
+        ? '邮件发送超时，暂时无法确认是否已投递。请先检查收件箱，避免重复发送。'
+        : error instanceof ApiError
+          ? error.message
+          : '邮件发送失败：无法连接邮件服务。请检查网络后重试。';
+      setPhase('error', message);
+      showSendResult(message, true);
+      showToast(message, { error: true, duration: 5200 });
+    } finally {
+      state.isSending = false;
+      updateButtons();
+    }
+  }
+
   async function handleEmailSubmit(event) {
     event.preventDefault();
-    if (state.isSending || state.isGenerating || !state.configLoaded || !state.card) return;
+    if (state.isSending || state.isGenerating || !state.configLoaded) return;
     const email = el.email.value.trim();
     if (!isValidEmail(email)) {
       setEmailError('请输入格式正确的邮箱地址，例如 name@example.com。');
@@ -1575,6 +1730,12 @@
       el.email.focus();
       return;
     }
+    const selection = selectionPayloads();
+    if (selection.total) {
+      await sendSelection(email, selection);
+      return;
+    }
+    if (!state.card) return;
     if (state.isDirty) {
       const message = '转写内容已修改，请先重新整理卡片再发送。';
       setEmailError(message);
@@ -1765,11 +1926,8 @@
   function setExportFormat(format, options = {}) {
     state.exportFormat = FORMATS.includes(format) ? format : 'markdown';
     if (options.persist !== false) persistFormat(state.exportFormat);
-    for (const select of [el.exportFormat, el.mailFormat, el.libraryExportFormat]) {
-      if (select && select.value !== state.exportFormat) select.value = state.exportFormat;
-    }
+    if (el.exportFormat && el.exportFormat.value !== state.exportFormat) el.exportFormat.value = state.exportFormat;
     updateExportControls();
-    updateLibraryExportHint();
     updateButtons();
   }
 
@@ -1785,8 +1943,29 @@
     };
   }
 
+  function updateSendButton() {
+    if (!el.sendBtn) return;
+    const busy = state.isSending || state.isGenerating;
+    const hasSelection = state.selectedCards.size + state.selectedDocs.size > 0;
+    el.sendBtn.disabled = hasSelection
+      ? busy || !state.configLoaded
+      : !state.card || busy || !state.configLoaded || state.isDirty || !state.lastGeneratedTranscript;
+    el.sendBtn.setAttribute('aria-busy', state.isSending ? 'true' : 'false');
+    el.sendBtn.classList.toggle('is-sending', state.isSending);
+    const label = el.sendBtn.querySelector('.send-label');
+    if (label) {
+      label.textContent = state.isSending
+        ? '处理中…'
+        : !state.configLoaded
+          ? '检测邮件能力…'
+          : state.staticMode || state.mailConfigured === false
+            ? '准备邮件草稿'
+            : '发送到邮箱';
+    }
+  }
+
   function updateExportControls() {
-    const format = state.exportFormat;
+    const format = (state.card && state.card.format) || 'markdown';
     const labels = {
       markdown: { copy: '复制 Markdown', download: '下载 .md' },
       anki: { copy: '复制 Anki 卡片', download: '下载 .txt' },
@@ -1794,13 +1973,6 @@
     }[format] || { copy: '复制 Markdown', download: '下载 .md' };
     if (el.copyMdLabel) el.copyMdLabel.textContent = labels.copy;
     if (el.downloadMdLabel) el.downloadMdLabel.textContent = labels.download;
-    if (el.mailFormatHint) {
-      el.mailFormatHint.textContent = {
-        markdown: '附件为 Markdown；多张卡片打包为 ZIP，每张一个 .md 文件。',
-        anki: '附件为 Anki 卡片（TSV）；多张卡片打包为 ZIP，每张一个 .txt，可分别导入 Anki。',
-        zettel: '附件为 Zettelkasten 原子笔记；多张卡片打包为 ZIP，每张一个 .md 文件。',
-      }[format] || '';
-    }
   }
 
   async function writeClipboard(text) {
@@ -1936,13 +2108,40 @@
     el.clearBtn.addEventListener('click', handleClear);
     el.copyMd.addEventListener('click', copyMarkdown);
     if (el.exportFormat) el.exportFormat.addEventListener('change', () => setExportFormat(el.exportFormat.value));
-    if (el.mailFormat) el.mailFormat.addEventListener('change', () => setExportFormat(el.mailFormat.value));
     el.downloadMd.addEventListener('click', downloadMarkdown);
     if (el.copyMail) el.copyMail.addEventListener('click', copyMailDraft);
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
     if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
     if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
     el.emailForm.addEventListener('submit', handleEmailSubmit);
+    if (el.selectAllCards) {
+      el.selectAllCards.addEventListener('change', () => {
+        state.selectedCards.clear();
+        if (el.selectAllCards.checked && state.cardStore) {
+          for (const item of state.cardStore.list().slice(0, MAIL_BATCH_LIMIT)) state.selectedCards.add(item.id);
+        }
+        renderCardLibrary();
+      });
+    }
+    if (el.selectAllDocs) {
+      el.selectAllDocs.addEventListener('change', () => {
+        state.selectedDocs.clear();
+        if (el.selectAllDocs.checked && state.store) {
+          for (const item of state.store.list().slice(0, MAIL_BATCH_LIMIT)) state.selectedDocs.add(item.id);
+        }
+        renderLibrary();
+      });
+    }
+    if (el.gotoCards) el.gotoCards.addEventListener('click', () => setScreen('card'));
+    if (el.gotoDocs) el.gotoDocs.addEventListener('click', () => setScreen('storage'));
+    if (el.clearSelection) {
+      el.clearSelection.addEventListener('click', () => {
+        state.selectedCards.clear();
+        state.selectedDocs.clear();
+        renderCardLibrary();
+        renderLibrary();
+      });
+    }
 
     el.email.addEventListener('input', () => {
       clearEmailError();
@@ -2081,16 +2280,22 @@
       const item = document.createElement('li');
       item.className = 'library-entry';
       item.classList.toggle('is-current', record.id === state.activeId);
+      const pick = document.createElement('input');
+      pick.type = 'checkbox';
+      pick.className = 'select-box';
+      pick.checked = state.selectedDocs.has(record.id);
+      pick.setAttribute('aria-label', `勾选文档 ${record.name}`);
+      pick.addEventListener('change', () => {
+        if (!toggleSelection('docs', record.id, pick.checked)) pick.checked = false;
+      });
       const title = document.createElement('h3'); title.textContent = record.name;
       const meta = document.createElement('p');
-      meta.textContent = `${record.transcript.length.toLocaleString('zh-CN')} 字 · ${formatDuration(record.durationSeconds)} · ${record.card ? '知识卡片已保存' : '转写已保存，发送时会先整理卡片'}`;
-      item.appendChild(title); item.appendChild(meta);
-      for (const [label, content] of [['知识卡片', record.card ? `${record.card.title}\n\n${record.card.summaryPoints.join('\n')}` : '尚未生成知识卡片'], ['转写文档（不随邮件发送）', record.transcript]]) {
-        const details = document.createElement('details');
-        const summary = document.createElement('summary'); summary.textContent = label;
-        const pre = document.createElement('pre'); pre.textContent = content;
-        details.appendChild(summary); details.appendChild(pre); item.appendChild(details);
-      }
+      meta.textContent = `${record.transcript.length.toLocaleString('zh-CN')} 字 · ${formatDuration(record.durationSeconds)}`;
+      item.append(pick, title, meta);
+      const details = document.createElement('details');
+      const summary = document.createElement('summary'); summary.textContent = '转写内容';
+      const pre = document.createElement('pre'); pre.textContent = record.transcript;
+      details.appendChild(summary); details.appendChild(pre); item.appendChild(details);
       const actions = document.createElement('div'); actions.className = 'library-actions';
       const open = document.createElement('button'); open.type = 'button'; open.className = 'button button-small'; open.textContent = '打开 / 编辑';
       open.addEventListener('click', async () => {
@@ -2107,6 +2312,7 @@
       el.libraryList.appendChild(item);
     });
     updateLibraryButtons();
+    syncSelectionWithStore();
   }
 
   function downloadText(content, filename, type) {
@@ -2324,9 +2530,7 @@
   function init() {
     cacheElements();
     state.exportFormat = readStoredFormat();
-    for (const select of [el.exportFormat, el.mailFormat, el.libraryExportFormat]) {
-      if (select) select.value = state.exportFormat;
-    }
+    if (el.exportFormat) el.exportFormat.value = state.exportFormat;
     initTabs();
     initLibrary();
     initWaveform();

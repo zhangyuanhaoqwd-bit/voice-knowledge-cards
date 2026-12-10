@@ -60,8 +60,8 @@ before(async () => {
         model: null,
       };
     },
-    sendEmail: async ({ to, card, cards, format }) => {
-      lastMailRequest = { to, card, cards, format };
+    sendEmail: async ({ to, card, cards, documents, format }) => {
+      lastMailRequest = { to, card, cards, documents, format };
       return { provider: 'test', id: 'message-1' };
     },
   });
@@ -264,12 +264,44 @@ test('card API returns a generic error when generation throws', async () => {
   }
 });
 
-test('email API accepts up to five summary-only cards and strips original transcripts', async () => {
-  const cards = Array.from({ length: 5 }, (_, i) => ({ title: `文档${i}`, summaryPoints: ['摘要'], transcript: 'PRIVATE' }));
+test('email API accepts up to ten summary-only cards and strips original transcripts', async () => {
+  const cards = Array.from({ length: 10 }, (_, i) => ({ title: `文档${i}`, summaryPoints: ['摘要'], transcript: 'PRIVATE' }));
   const result = await jsonRequest(mockBase, '/api/send-email', { to: 'test@example.com', cards });
-  assert.equal(result.response.status, 200); assert.equal(lastMailRequest.cards.length, 5); assert.equal(lastMailRequest.cards[0].transcript, undefined);
+  assert.equal(result.response.status, 200); assert.equal(lastMailRequest.cards.length, 10); assert.equal(lastMailRequest.cards[0].transcript, undefined);
   const invalid = await jsonRequest(mockBase, '/api/send-email', { to: 'test@example.com', cards: cards.concat(cards[0]) });
   assert.equal(invalid.response.status, 422);
+});
+
+test('email API sends selected transcripts as a document package', async () => {
+  let captured;
+  const app = createApp({
+    env: {},
+    generateCard: async () => { throw new Error('unused'); },
+    sendEmail: async ({ to, documents }) => {
+      captured = { to, documents };
+      return { provider: 'test', id: 'message-2' };
+    },
+  });
+  const listener = await listen(app);
+  try {
+    const documents = [
+      { name: '访谈一', content: '今天聊了产品和团队。', recordedAtLabel: '2026-12-10' },
+      { name: '访谈二', content: '复盘上线的三个问题。' },
+    ];
+    const result = await jsonRequest(listener.base, '/api/send-email', { to: 'test@example.com', documents });
+    assert.equal(result.response.status, 200);
+    assert.equal(captured.documents.length, 2);
+    assert.equal(captured.documents[1].content, '复盘上线的三个问题。');
+
+    const invalid = await jsonRequest(listener.base, '/api/send-email', {
+      to: 'test@example.com',
+      documents: [{ name: '空文档', content: '   ' }],
+    });
+    assert.equal(invalid.response.status, 422);
+    assert.equal(invalid.data.error.code, 'INVALID_DOCUMENTS');
+  } finally {
+    await close(listener.server);
+  }
 });
 
 function postFrom(base, path, origin, body) {

@@ -60,10 +60,33 @@ test('buildLocalCard keeps the original transcript and produces useful fields', 
   assert.equal(card.durationSeconds, 42);
   assert.ok(card.title.length > 0);
   assert.ok(card.summaryPoints.length >= 3);
-  assert.ok(card.summaryPoints.some((point) => point.includes('42 秒')));
+  assert.equal(card.summaryPoints.some((point) => point.includes('录音时长')), false);
+  assert.ok(card.summaryPoints.every((point) => point.length <= 80));
+  assert.ok(card.summaryPoints.every((point) => !/^(?:嗯|呃|那个|就是说|然后)/.test(point)));
   assert.equal(card.timeZone, 'Asia/Shanghai');
   assert.match(card.recordedAtLabel, /2026年12月8日 20:00/);
   assert.ok(Array.isArray(card.tags));
+});
+
+test('local card strips spoken fillers, dedupes and keeps points concise', () => {
+  const transcript =
+    '嗯，那个，我们今天讨论发布计划，发布计划这块主要是三个步骤。就是就是先说第一步，第一步是把测试做完。然后第二步是把文档补齐，把文档补齐之后再考虑灰度发布，灰度发布要控制在两天以内，并且要有人值守。';
+  const card = buildLocalCard({
+    transcript,
+    recordedAt: RECORDED_AT,
+    timeZone: 'Asia/Shanghai',
+    durationSeconds: 90,
+  });
+
+  assert.ok(card.summaryPoints.length >= 2);
+  for (const point of card.summaryPoints) {
+    assert.ok(point.length <= 80, point);
+    assert.equal(/^(?:嗯|呃|那个|就是说|然后|就是)/.test(point), false, point);
+    assert.equal(/[，,、]$/.test(point), false, point);
+  }
+  assert.equal(new Set(card.summaryPoints).size, card.summaryPoints.length);
+  assert.equal(card.title.startsWith('嗯'), false);
+  assert.ok(card.title.length <= 28);
 });
 
 test('formatRecordedAt formats an ISO timestamp in the requested time zone', () => {

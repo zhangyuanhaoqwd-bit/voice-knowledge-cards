@@ -11,7 +11,7 @@
  */
 
 import packages from '../../lib/card-package.cjs';
-const { validateCards, buildPackage, isValidFormat, normalizeFormat } = packages;
+const { validateCards, validateDocuments, buildPackage, buildDocumentPackage, isValidFormat, normalizeFormat } = packages;
 const MAX_TRANSCRIPT_CHARS = 30000;
 const MAX_POINTS = 6;
 const RATE_LIMIT = 6;
@@ -398,7 +398,7 @@ function base64Bytes(bytes) {
   return btoa(binary);
 }
 
-async function sendWithSmtp({ to, card, cards, format, env }, loadMailer) {
+async function sendWithSmtp({ to, card, cards, documents, format, env }, loadMailer) {
   const { WorkerMailer } = await loadMailer();
   const payload = {
     from: senderAddress(env.MAIL_FROM),
@@ -412,8 +412,8 @@ async function sendWithSmtp({ to, card, cards, format, env }, loadMailer) {
       mimeType: 'text/markdown; charset=utf-8',
     }],
   };
-  if (cards) {
-    const bundle = buildPackage(cards, format);
+  if (cards || documents) {
+    const bundle = documents ? buildDocumentPackage(documents) : buildPackage(cards, format);
     Object.assign(payload, { subject: bundle.subject, text: bundle.text, html: bundle.html,
       attachments: [{ filename: bundle.filename, content: base64Bytes(bundle.bytes), mimeType: bundle.mimeType || 'application/zip' }] });
   }
@@ -473,7 +473,7 @@ async function isRateLimited(request) {
   }
 }
 
-async function sendWithResend({ to, card, cards, format, env }) {
+async function sendWithResend({ to, card, cards, documents, format, env }) {
   if (!mailConfigured(env)) {
     const error = new Error('MAIL_NOT_CONFIGURED');
     error.code = 'MAIL_NOT_CONFIGURED';
@@ -493,8 +493,8 @@ async function sendWithResend({ to, card, cards, format, env }) {
     html: buildEmailHtml(card),
     attachments: [{ filename, content: base64Encode(markdown) }],
   };
-  if (cards) {
-    const bundle = buildPackage(cards, format);
+  if (cards || documents) {
+    const bundle = documents ? buildDocumentPackage(documents) : buildPackage(cards, format);
     Object.assign(payload, { subject: bundle.subject, text: bundle.text, html: bundle.html,
       attachments: [{ filename: bundle.filename, content: base64Bytes(bundle.bytes), contentType: bundle.mimeType || 'application/zip' }] });
   }
@@ -585,7 +585,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
         return fail(env, 429, 'RATE_LIMITED', '邮件发送太频繁，请 15 分钟后再试。');
       }
 
-      if (Number(request.headers.get('Content-Length')) > 200000) {
+      if (Number(request.headers.get('Content-Length')) > 1000000) {
         return fail(env, 413, 'TOO_LARGE', '邮件请求过大。');
       }
       const contentType = request.headers.get('Content-Type') || '';
@@ -595,7 +595,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       let body;
       try {
         const text = await request.text();
-        if (text.length > 200000) return fail(env, 413, 'TOO_LARGE', '邮件请求过大。');
+        if (text.length > 1000000) return fail(env, 413, 'TOO_LARGE', '邮件请求过大。');
         body = JSON.parse(text);
       } catch {
         return fail(env, 400, 'INVALID_JSON', '请求格式不正确。');
@@ -609,11 +609,25 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       if (!isValidEmail(to)) {
         return fail(env, 422, 'INVALID_EMAIL', '邮箱格式不正确，请检查后重试。');
       }
-      const cards = body && body.cards !== undefined ? validateCards(body.cards) : undefined;
-      const card = cards === undefined ? validateCard(body && body.card) : cards && {
-        title: cards[0].title, transcript: '', summaryPoints: [], tags: [], recordedAt: new Date().toISOString(),
-        recordedAtLabel: '', timeZone: 'UTC', durationSeconds: 0,
-      };
+      const documents = body && body.documents !== undefined ? validateDocuments(body.documents) : undefined;
+      if (documents === null) {
+        return fail(env, 422, 'INVALID_DOCUMENTS', '转写文档无效，请重新选择后再发送。');
+      }
+      const cards = documents || !body || body.cards === undefined ? undefined : validateCards(body.cards);
+      let card;
+      if (documents) {
+        card = {
+          title: documents[0].name, transcript: '', summaryPoints: [], tags: [], recordedAt: new Date().toISOString(),
+          recordedAtLabel: documents[0].recordedAtLabel || '', timeZone: 'UTC', durationSeconds: 0,
+        };
+      } else if (cards !== undefined) {
+        card = cards && {
+          title: cards[0].title, transcript: '', summaryPoints: [], tags: [], recordedAt: new Date().toISOString(),
+          recordedAtLabel: '', timeZone: 'UTC', durationSeconds: 0,
+        };
+      } else {
+        card = validateCard(body && body.card);
+      }
       if (!card || cards === null) {
         return fail(
           env,
@@ -625,8 +639,8 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
 
       try {
         const result = mailProvider(env) === 'smtp'
-          ? await sendWithSmtp({ to, card, cards, format: attachmentFormat, env }, loadMailer)
-          : await sendWithResend({ to, card, cards, format: attachmentFormat, env });
+          ? await sendWithSmtp({ to, card, cards, documents, format: attachmentFormat, env }, loadMailer)
+          : await sendWithResend({ to, card, cards, documents, format: attachmentFormat, env });
         return json(
           {
             ok: true,

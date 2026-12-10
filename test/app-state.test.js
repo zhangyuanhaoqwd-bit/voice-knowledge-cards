@@ -38,7 +38,8 @@ function app(options = {}) {
   if (options.loadLocal) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/local-card.js'), 'utf8'), context);
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
-      handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat };
+      handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
+      currentExport, selectionPayloads, toggleSelection, updateMailSelection };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -348,7 +349,7 @@ test('bundle keeps every record when a later email batch fails', async () => {
   assert.match(instance.el.storageFeedback.textContent, /已发出 5 张/);
 });
 
-test('format choice is global and included in email requests', async () => {
+test('stored documents are packaged as Markdown regardless of the card format', async () => {
   let captured;
   const instance = app({ fetch: async (_, options) => {
     captured = JSON.parse(options.body);
@@ -357,17 +358,82 @@ test('format choice is global and included in email requests', async () => {
   const store = storeWith(2);
   packageInstance(instance, store);
   instance.el.exportFormat = element();
-  instance.el.mailFormat = element();
-  instance.el.libraryExportFormat = element();
-  instance.el.libraryExportHint = element();
-
-  instance.setExportFormat('anki');
-  assert.equal(instance.state.exportFormat, 'anki');
-  assert.equal(instance.el.exportFormat.value, 'anki');
-  assert.equal(instance.el.mailFormat.value, 'anki');
-  assert.equal(instance.el.libraryExportFormat.value, 'anki');
+  instance.state.card.format = 'anki';
 
   assert.equal(await instance.sendStoredPackage(), true);
   assert.equal(captured.format, 'markdown');
   assert.equal(captured.cards.length, 2);
+});
+
+test('selection payloads group cards by their own format and add documents', () => {
+  const { createStore, KEYS } = require('../public/record-store');
+  const memory = new Map();
+  const storage = { getItem: key => memory.get(key) || null, setItem: (key, value) => memory.set(key, value) };
+  const cardStore = createStore(storage, 'cards'); cardStore.load();
+  const docStore = createStore(storage, 'docs'); docStore.load();
+
+  cardStore.put({ id: 'c1', title: '卡一', format: 'anki', content: 'a', summaryPoints: ['p'], tags: [] });
+  cardStore.put({ id: 'c2', title: '卡二', format: 'anki', content: 'b', summaryPoints: ['p'], tags: [] });
+  cardStore.put({ id: 'c3', title: '卡三', format: 'zettel', content: 'c', summaryPoints: ['p'], tags: [] });
+  docStore.put({ id: 'd1', name: '文档一', transcript: '全文', recordedAt: '2026-12-10T02:00:00.000Z', durationSeconds: 30 });
+
+  const instance = app();
+  Object.assign(instance.state, { cardStore, store: docStore });
+  instance.state.selectedCards.add('c1');
+  instance.state.selectedCards.add('c3');
+  instance.state.selectedDocs.add('d1');
+
+  const selection = instance.selectionPayloads();
+  assert.equal(selection.total, 3);
+  assert.equal(selection.jobs.length, 3);
+  assert.deepEqual(selection.jobs[0].body.format, 'anki');
+  assert.equal(selection.jobs[0].body.cards.map(card => card.title).join(','), '卡一');
+  assert.equal(selection.jobs[1].body.format, 'zettel');
+  assert.equal(selection.jobs[1].body.cards.length, 1);
+  assert.equal(selection.jobs[2].body.documents[0].name, '文档一');
+  assert.equal(selection.jobs[2].body.documents[0].content, '全文');
+  assert.equal(KEYS.cards, 'voice-knowledge-cards-v1');
+});
+
+test('sending a selection posts one email per format and clears the choice', async () => {
+  const { createStore } = require('../public/record-store');
+  const memory = new Map();
+  const storage = { getItem: key => memory.get(key) || null, setItem: (key, value) => memory.set(key, value) };
+  const cardStore = createStore(storage, 'cards'); cardStore.load();
+  const docStore = createStore(storage, 'docs'); docStore.load();
+  cardStore.put({ id: 'c1', title: '卡一', format: 'anki', content: 'a', summaryPoints: ['p'], tags: [] });
+  cardStore.put({ id: 'c2', title: '卡二', format: 'markdown', content: 'b', summaryPoints: ['p'], tags: [] });
+  docStore.put({ id: 'd1', name: '文档一', transcript: '全文', recordedAt: '2026-12-10T02:00:00.000Z', durationSeconds: 30 });
+
+  const bodies = [];
+  const instance = app({ fetch: async (_, options) => {
+    bodies.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ ok: true }) };
+  } });
+  ready(instance);
+  Object.assign(instance.state, {
+    cardStore, store: docStore, mailConfigured: true, packageSupported: true, staticMode: false,
+    selectedCards: new Set(['c1', 'c2']), selectedDocs: new Set(['d1']),
+  });
+  instance.el.email.value = 'test@example.com';
+  instance.el.emailError = element();
+  instance.el.sendResult = element();
+  instance.el.cardBadge = element();
+
+  await instance.handleEmailSubmit({ preventDefault() {} });
+
+  assert.equal(bodies.length, 3);
+  assert.deepEqual(bodies.map(body => (body.documents ? 'documents' : body.format)), ['anki', 'markdown', 'documents']);
+  assert.equal(instance.state.selectedCards.size, 0);
+  assert.equal(instance.state.selectedDocs.size, 0);
+  assert.match(instance.el.sendResult.textContent, /已发送 3 条内容/);
+});
+
+test('a selection is capped at ten items per send', () => {
+  const instance = app();
+  instance.state.selectedCards = new Set();
+  let accepted = 0;
+  for (let i = 0; i < 12; i += 1) if (instance.toggleSelection('cards', `c${i}`, true)) accepted += 1;
+  assert.equal(accepted, 10);
+  assert.equal(instance.state.selectedCards.size, 10);
 });

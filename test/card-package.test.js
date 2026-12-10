@@ -16,8 +16,8 @@ function unzip(bytes) {
   const end = buffer.length - 22; assert.equal(buffer.readUInt32LE(end), 0x06054b50); assert.equal(buffer.readUInt16LE(end + 10), result.length); assert.equal(buffer.readUInt32LE(end + 16), offset);
   return result;
 }
-test('package accepts 1–5 summary-only cards and rejects empty, sixth or invalid cards', () => {
-  assert.equal(validateCards([]), null); assert.equal(validateCards(Array(6).fill(raw)), null); assert.equal(validateCards([{}, raw]), null);
+test('package accepts 1–10 summary-only cards and rejects empty, oversized or invalid cards', () => {
+  assert.equal(validateCards([]), null); assert.equal(validateCards(Array(11).fill(raw)), null); assert.equal(validateCards([{}, raw]), null);
   const cards = validateCards([raw]); assert.ok(cards); assert.equal(cards[0].durationSeconds, 900); assert.equal(cards[0].transcript, undefined);
 });
 test('valid ZIP contains five numbered UTF-8 Markdown files and no original transcript', () => {
@@ -25,6 +25,30 @@ test('valid ZIP contains five numbered UTF-8 Markdown files and no original tran
   const payload = buildPackage(cards); const entries = unzip(payload.bytes);
   assert.equal(entries.length, 5); entries.forEach((entry, i) => { assert.equal(entry.filename, `knowledge-card-0${i + 1}.md`); assert.match(entry.text, /第一条摘要/); assert.doesNotMatch(entry.text, /PRIVATE-TRANSCRIPT|<script>/); });
   assert.doesNotMatch(payload.html, /<script>/); assert.doesNotMatch(payload.text, /PRIVATE-TRANSCRIPT/); assert.match(payload.subject, /5 张/);
+});
+
+test('document package zips one Markdown file per transcript and rejects blanks', () => {
+  const { validateDocuments, buildDocumentPackage } = require('../lib/card-package.cjs');
+  const documents = validateDocuments([
+    { name: '访谈一', content: '今天聊了产品和团队。', recordedAtLabel: '2026-12-10' },
+    { name: '访谈二', content: '复盘上线的三个问题。' },
+  ]);
+  const bundle = buildDocumentPackage(documents);
+  assert.equal(bundle.filename, 'transcripts.zip');
+  assert.match(bundle.subject, /2 份/);
+  const entries = unzip(bundle.bytes);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].filename, 'document-01-访谈一.md');
+  assert.match(entries[0].text, /转写时间：2026-12-10/);
+  assert.match(entries[1].text, /复盘上线的三个问题。/);
+
+  const single = buildDocumentPackage(validateDocuments([{ name: '访谈一', content: '只有一份。' }]));
+  assert.equal(single.filename, 'document-01-访谈一.md');
+  assert.equal(single.mimeType, 'text/markdown; charset=utf-8');
+
+  assert.equal(validateDocuments([{ name: '空文档', content: '   ' }]), null);
+  assert.equal(validateDocuments([]), null);
+  assert.equal(validateDocuments(Array.from({ length: 11 }, () => ({ name: 'a', content: 'b' }))), null);
 });
 
 test('package builder renders Anki and Zettelkasten attachments per format', () => {

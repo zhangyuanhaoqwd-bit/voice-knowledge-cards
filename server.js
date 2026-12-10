@@ -23,7 +23,12 @@ const {
   sendKnowledgeCardEmail: defaultSendEmail,
 } = require('./lib/email');
 
-const { validateCards, isValidFormat, normalizeFormat } = require('./lib/card-package.cjs');
+const {
+  validateCards,
+  validateDocuments,
+  isValidFormat,
+  normalizeFormat,
+} = require('./lib/card-package.cjs');
 const DEFAULT_MAX_RECORDING_SECONDS = 60 * 60;
 
 function createRateLimiter({ windowMs, max, message, maxBuckets = 10000 }) {
@@ -139,7 +144,7 @@ function createApp(options = {}) {
   app.set('trust proxy', String(env.TRUST_PROXY || '').toLowerCase() === 'true' ? 1 : false);
 
   app.use(securityHeaders(env));
-  app.use(express.json({ limit: '120kb', strict: true }));
+  app.use(express.json({ limit: '1200kb', strict: true }));
 
   const sameOrigin = sameOriginGuard(env);
 
@@ -259,9 +264,13 @@ function createApp(options = {}) {
       }
       const format = normalizeFormat(body.format);
 
-      const cards = body.cards === undefined ? undefined : validateCards(body.cards);
-      const card = cards === undefined ? validateCardForEmail(body.card) : null;
-      if (!card && !cards) {
+      const documents = body.documents === undefined ? undefined : validateDocuments(body.documents);
+      if (documents === null) {
+        return friendlyError(res, 422, 'INVALID_DOCUMENTS', '转写文档无效，请重新选择后再发送。');
+      }
+      const cards = documents ? undefined : body.cards === undefined ? undefined : validateCards(body.cards);
+      const card = cards === undefined && !documents ? validateCardForEmail(body.card) : null;
+      if (!card && !cards && !documents) {
         return friendlyError(
           res,
           422,
@@ -270,7 +279,7 @@ function createApp(options = {}) {
         );
       }
 
-      const result = await sendEmail({ to, card, cards, format, env });
+      const result = await sendEmail({ to, card, cards, documents, format, env });
       return res.json({
         ok: true,
         provider: result.provider,

@@ -125,7 +125,7 @@ test('the browser script parses as JavaScript', () => {
 
 test('the privacy and compatibility limitations are stated on the page', () => {
   assert.match(html, /不会后台录音/);
-  assert.match(html, /本机保存，最多二十条/);
+  assert.match(html, /本机保存，最多十条/);
   assert.match(html, /音频不由本站保存/);
   assert.match(html, /环境噪音/);
   assert.match(html, /Chrome \/ Edge \/ Safari/);

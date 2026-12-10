@@ -52,23 +52,58 @@
     return title || fallback;
   }
 
-  function normalizePoints(rawPoints, limit) {
+    var LEADING_FILLER =
+    /^(?:(?:嗯+|呃+|额+|啊+|哦+|那个|就是说|就是|然后呢|然后|好的|好|所以呢|所以|其实|基本上|怎么说呢|我想说|我想讲)[，,、。.!！?？\s]*)+/;
+  var TRAILING_DANGLING = /[，,、和与或但是因为所以而且就是的了吗呢啊把被]+$/;
+
+  function pointKey(text) {
+    return String(text).toLowerCase().replace(/[\s，,。．.!！?？；;：:、"'“”‘’()（）\[\]【】<>《》-]/g, '');
+  }
+
+  function cleanSentence(raw) {
+    return clampText(raw, 200)
+      .replace(LEADING_FILLER, '')
+      .replace(/(.)\1{2,}/g, '$1$1')
+      .replace(/([^，,。．.!！?？；;]{3,})[，,]\1/g, '$1')
+      .replace(/[，,、]{2,}/g, '，')
+      .replace(/^[，,、。．.!！?？；;：:\s]+/, '')
+      .replace(/[，,、。．.!！?？；;：:]+$/, '')
+      .trim();
+  }
+
+  var TITLE_PREFIX =
+    /^(?:我们|我)?(?:今天|这次|现在|接下来)?(?:来|想)?(?:讨论|聊|讲|说|分享)(?:一下|下)?[，,、\s]*/;
+
+  function trimPoint(raw, max) {
+    var value = cleanSentence(raw);
+    if (value.length <= max) return value;
+    var cut = value.slice(0, max);
+    var boundary = Math.max(cut.lastIndexOf('，'), cut.lastIndexOf('；'), cut.lastIndexOf('：'), cut.lastIndexOf(' '));
+    if (boundary >= max * 0.5) cut = cut.slice(0, boundary);
+    return cut.replace(TRAILING_DANGLING, '').trim();
+  }
+
+function normalizePoints(rawPoints, limit) {
     if (!Array.isArray(rawPoints)) return [];
     var seen = new Set();
     var points = [];
     for (var i = 0; i < rawPoints.length; i += 1) {
       var item = rawPoints[i];
       if (typeof item !== 'string') continue;
-      var cleaned = clampText(
+      var cleaned = trimPoint(
         item
           .replace(/^[-*•\d.、\s]+/, '')
-          .replace(/^#+\s*/, '')
-          .replace(/[。；;]+$/g, ''),
-        160,
+          .replace(/^#+\s*/, ''),
+        80,
       );
-      if (!cleaned) continue;
-      var key = cleaned.toLowerCase();
-      if (seen.has(key)) continue;
+      if (!cleaned || cleaned.length < 2) continue;
+      var key = pointKey(cleaned);
+      if (!key) continue;
+      var duplicated = false;
+      for (var existing of seen) {
+        if (existing === key || existing.slice(0, 10) === key.slice(0, 10)) { duplicated = true; break; }
+      }
+      if (duplicated) continue;
       seen.add(key);
       points.push(cleaned);
       if (points.length >= limit) break;
@@ -194,6 +229,31 @@
     });
   }
 
+  function refineTags(candidates) {
+    var merged = [];
+    for (var i = 0; i < candidates.length; i += 1) {
+      for (var j = 0; j < candidates.length; j += 1) {
+        var a = candidates[i];
+        var b = candidates[j];
+        if (i === j || a.length !== b.length || a.length < 2) continue;
+        if (a.slice(-2) === b.slice(0, 2)) merged.push(a + b.slice(2));
+      }
+    }
+    var pool = merged
+      .concat(candidates)
+      .filter(function (tag) {
+        return tag.length >= 2 && !/[的是把了和与及在对给从都还就才吗呢啊吧]/.test(tag) && !/^\d/.test(tag);
+      })
+      .sort(function (x, y) { return y.length - x.length; });
+    var kept = [];
+    for (var k = 0; k < pool.length; k += 1) {
+      var tag = pool[k];
+      if (kept.some(function (existing) { return existing.indexOf(tag) !== -1; })) continue;
+      kept.push(tag);
+    }
+    return kept.filter(function (tag) { return tag.length >= 3; }).slice(0, 5);
+  }
+
   function buildCard(input) {
     var cleanTranscript = normalizeTranscript(input.transcript);
     var recordedAt = normalizeRecordedAt(input.recordedAt);
@@ -207,7 +267,9 @@
     var title = '';
 
     if (sentences[0]) {
-      title = sentences[0].replace(FILLER_PATTERN, '').replace(/[。！？!?；;]+$/, '');
+      var titleSource = trimPoint(sentences[0].replace(FILLER_PATTERN, ''), 28);
+      var strippedTitle = titleSource.replace(TITLE_PREFIX, '').replace(/这块|那一块|这一块/g, '');
+      title = strippedTitle.length >= 6 ? strippedTitle : titleSource;
     }
     title = normalizeTitle(title, fallbackTitle);
 
@@ -234,27 +296,13 @@
         return a.index - b.index;
       })
       .map(function (item) {
-        return clampText(
-          item.sentence.replace(FILLER_PATTERN, '').replace(/[。！？!?；;]+$/, ''),
-          150,
-        );
+        return trimPoint(item.sentence.replace(FILLER_PATTERN, ''), 80);
       });
 
     var points = normalizePoints(picked, 5);
     if (!points.length) {
       points.push(clampText(cleanTranscript, 120) || '本次录音没有可提取的要点。');
     }
-    if (durationSeconds > 0) {
-      var minutes = Math.floor(durationSeconds / 60);
-      var seconds = Math.round(durationSeconds % 60);
-      points.push(
-        '录音时长 ' +
-          (minutes > 0 ? minutes + ' 分 ' : '') +
-          seconds +
-          ' 秒，原始转录已完整保留。',
-      );
-    }
-
     return {
       title: title,
       summaryPoints: points.slice(0, MAX_POINTS),
@@ -263,7 +311,7 @@
       recordedAtLabel: formatRecordedAt(recordedAt, timeZone),
       timeZone: timeZone,
       durationSeconds: durationSeconds,
-      tags: normalizeTags(topKeywords(tokens, 6)),
+      tags: normalizeTags(refineTags(topKeywords(tokens, 8)), 5),
       mode: mode,
       engine: 'local',
     };
