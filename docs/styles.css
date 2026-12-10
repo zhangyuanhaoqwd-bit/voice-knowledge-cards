@@ -2041,7 +2041,7 @@ body:not([data-screen="mail"]) #screen-mail,
 body:not([data-screen="storage"]) #screen-storage { display: none; }
 
 body:not([data-screen="home"]) .hero,
-body:not([data-screen="storage"]) .principles,
+body:not([data-screen="home"]) .principles,
 body:not([data-screen="storage"]) .limits { display: none; }
 
 body[data-screen="home"] .workspace { display: none; }
