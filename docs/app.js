@@ -248,7 +248,7 @@
       'md-code',
       'email-form',
       'email',
-      'email-error',
+      'email-error', 'email-help',
       'send-btn',
       'send-result',
       'webmail-links',
@@ -260,7 +260,7 @@
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-hint', 'copy-md-label', 'download-md-label',
       'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards',
-      'select-all-docs', 'mail-selection-summary', 'goto-cards', 'goto-docs', 'clear-selection',
+      'select-all-docs', 'card-selected', 'doc-selected', 'send-cards', 'send-docs',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -1232,15 +1232,36 @@
   function updateMailSelection() {
     const cards = state.selectedCards.size;
     const docs = state.selectedDocs.size;
-    if (el.mailSelectionSummary) {
-      el.mailSelectionSummary.textContent = cards || docs
-        ? `已勾选 ${cards} 张卡片、${docs} 份文档，发送时会按格式打包。`
-        : '未勾选内容，将发送当前卡片。';
+    const totalCards = state.cardStore ? state.cardStore.list().length : 0;
+    const totalDocs = state.store ? state.store.list().length : 0;
+    if (el.cardSelected) el.cardSelected.textContent = cards ? `已选 ${cards} 张` : '已选 0 张';
+    if (el.docSelected) el.docSelected.textContent = docs ? `已选 ${docs} 份` : '已选 0 份';
+    if (el.sendCards) el.sendCards.disabled = cards === 0 || state.storageBlocked;
+    if (el.sendDocs) el.sendDocs.disabled = docs === 0 || state.storageBlocked;
+    if (el.sendCards) el.sendCards.textContent = cards > 1 ? `发送 ${cards} 张卡片` : '发送邮件';
+    if (el.sendDocs) el.sendDocs.textContent = docs > 1 ? `发送 ${docs} 份文档` : '发送邮件';
+    if (el.selectAllCards) el.selectAllCards.setAttribute('aria-pressed', cards > 0 && cards === totalCards ? 'true' : 'false');
+    if (el.selectAllDocs) el.selectAllDocs.setAttribute('aria-pressed', docs > 0 && docs === totalDocs ? 'true' : 'false');
+    if (el.selectAllCards) el.selectAllCards.disabled = totalCards === 0;
+    if (el.selectAllDocs) el.selectAllDocs.disabled = totalDocs === 0;
+    if (el.emailHelp) {
+      el.emailHelp.textContent = cards || docs
+        ? `将发送${cards ? ` ${cards} 张卡片` : ''}${cards && docs ? '、' : ''}${docs ? `${docs} 份文档` : ''}；按格式分别打包。`
+        : state.card
+          ? '将发送当前卡片；附件格式已随卡片生成确定。'
+          : '请先在「卡片」或「文档」勾选要发送的内容。';
     }
-    if (el.clearSelection) el.clearSelection.hidden = !(cards || docs);
-    if (el.selectAllCards) el.selectAllCards.checked = cards > 0 && state.cardStore && cards === state.cardStore.list().length;
-    if (el.selectAllDocs) el.selectAllDocs.checked = docs > 0 && state.store && docs === state.store.list().length;
     updateSendButton();
+  }
+
+  function goToMailWithSelection(kind) {
+    const count = kind === 'cards' ? state.selectedCards.size : state.selectedDocs.size;
+    if (!count) {
+      showToast(kind === 'cards' ? '请先勾选要发送的卡片。' : '请先勾选要发送的文档。', { error: true });
+      return;
+    }
+    setScreen('mail');
+    if (el.email) el.email.focus({ preventScroll: true });
   }
 
   function toggleSelection(kind, id, checked) {
@@ -1317,7 +1338,15 @@
       const head = document.createElement('strong');
       head.textContent = record.title;
       const meta = document.createElement('span');
-      meta.textContent = `${labels[record.format] || record.format} · ${record.recordedAtLabel || record.createdAt.slice(0, 10)}`;
+      meta.className = 'card-meta';
+      const chip = document.createElement('em');
+      chip.className = 'format-chip';
+      chip.dataset.format = record.format || 'markdown';
+      chip.textContent = labels[record.format] || record.format;
+      const stamp = document.createElement('span');
+      stamp.className = 'card-stamp';
+      stamp.textContent = record.recordedAtLabel || record.createdAt.slice(0, 10);
+      meta.append(chip, stamp);
       const actions = document.createElement('span');
       actions.className = 'library-item-actions';
       const open = document.createElement('button');
@@ -1952,6 +1981,8 @@
       : !state.card || busy || !state.configLoaded || state.isDirty || !state.lastGeneratedTranscript;
     el.sendBtn.setAttribute('aria-busy', state.isSending ? 'true' : 'false');
     el.sendBtn.classList.toggle('is-sending', state.isSending);
+    const total = state.selectedCards.size + state.selectedDocs.size;
+    el.sendBtn.title = hasSelection ? '发送已勾选的内容' : state.card ? '发送当前卡片' : '请先到「卡片」或「文档」勾选要发送的内容';
     const label = el.sendBtn.querySelector('.send-label');
     if (label) {
       label.textContent = state.isSending
@@ -1960,7 +1991,9 @@
           ? '检测邮件能力…'
           : state.staticMode || state.mailConfigured === false
             ? '准备邮件草稿'
-            : '发送到邮箱';
+            : total > 0
+              ? `发送 ${total} 条内容`
+              : '发送到邮箱';
     }
   }
 
@@ -2114,33 +2147,29 @@
     if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
     if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
     el.emailForm.addEventListener('submit', handleEmailSubmit);
-    if (el.selectAllCards) {
-      el.selectAllCards.addEventListener('change', () => {
+    if (el.selectAllCards && el.sendCards) {
+      el.selectAllCards.addEventListener('click', () => {
+        const items = state.cardStore ? state.cardStore.list() : [];
+        const allSelected = items.length > 0 && items.every(item => state.selectedCards.has(item.id));
         state.selectedCards.clear();
-        if (el.selectAllCards.checked && state.cardStore) {
-          for (const item of state.cardStore.list().slice(0, MAIL_BATCH_LIMIT)) state.selectedCards.add(item.id);
+        if (!allSelected) {
+          for (const item of items.slice(0, MAIL_BATCH_LIMIT)) state.selectedCards.add(item.id);
         }
         renderCardLibrary();
       });
+      el.sendCards.addEventListener('click', () => goToMailWithSelection('cards'));
     }
-    if (el.selectAllDocs) {
-      el.selectAllDocs.addEventListener('change', () => {
+    if (el.selectAllDocs && el.sendDocs) {
+      el.selectAllDocs.addEventListener('click', () => {
+        const items = state.store ? state.store.list() : [];
+        const allSelected = items.length > 0 && items.every(item => state.selectedDocs.has(item.id));
         state.selectedDocs.clear();
-        if (el.selectAllDocs.checked && state.store) {
-          for (const item of state.store.list().slice(0, MAIL_BATCH_LIMIT)) state.selectedDocs.add(item.id);
+        if (!allSelected) {
+          for (const item of items.slice(0, MAIL_BATCH_LIMIT)) state.selectedDocs.add(item.id);
         }
         renderLibrary();
       });
-    }
-    if (el.gotoCards) el.gotoCards.addEventListener('click', () => setScreen('card'));
-    if (el.gotoDocs) el.gotoDocs.addEventListener('click', () => setScreen('storage'));
-    if (el.clearSelection) {
-      el.clearSelection.addEventListener('click', () => {
-        state.selectedCards.clear();
-        state.selectedDocs.clear();
-        renderCardLibrary();
-        renderLibrary();
-      });
+      el.sendDocs.addEventListener('click', () => goToMailWithSelection('docs'));
     }
 
     el.email.addEventListener('input', () => {
@@ -2265,6 +2294,15 @@
     if (el.transcript && (state.pendingRecord || state.capacityResolve)) el.transcript.readOnly = true;
   }
 
+  function displayDocumentName(name) {
+    const value = String(name || '').trim();
+    const match = /^(.*?)\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::\d{2})?(?:\.\d+)?\s*(?:-\s*(\d+))?$/.exec(value);
+    if (!match) return value || '未命名文档';
+    const [, prefix, , month, day, hour, minute] = match;
+    const stamp = `${Number(month)}月${Number(day)}日 ${hour}:${minute}`;
+    return prefix ? `${prefix} · ${stamp}` : stamp;
+  }
+
   function renderLibrary() {
     if (!el.libraryList || !state.store) return;
     const records = state.store.list();
@@ -2288,7 +2326,7 @@
       pick.addEventListener('change', () => {
         if (!toggleSelection('docs', record.id, pick.checked)) pick.checked = false;
       });
-      const title = document.createElement('h3'); title.textContent = record.name;
+      const title = document.createElement('h3'); title.textContent = displayDocumentName(record.name);
       const meta = document.createElement('p');
       meta.textContent = `${record.transcript.length.toLocaleString('zh-CN')} 字 · ${formatDuration(record.durationSeconds)}`;
       item.append(pick, title, meta);

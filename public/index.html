@@ -18,12 +18,12 @@
     />
     <title>录音转知识卡片工具 · 把说出来的想法留下来</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261210-v1-1" />
-    <script src="local-card.js?v=20261210-v1-1" defer></script>
-    <script src="card-formats.js?v=20261210-v1-1" defer></script>
-    <script src="record-store.js?v=20261210-v1-1" defer></script>
-    <script src="config.js?v=20261210-v1-1" defer></script>
-    <script src="app.js?v=20261210-v1-1" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261210-v1-3" />
+    <script src="local-card.js?v=20261210-v1-3" defer></script>
+    <script src="card-formats.js?v=20261210-v1-3" defer></script>
+    <script src="record-store.js?v=20261210-v1-3" defer></script>
+    <script src="config.js?v=20261210-v1-3" defer></script>
+    <script src="app.js?v=20261210-v1-3" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -311,8 +311,14 @@
               <div class="library-head">
                 <h4>我的卡片 <span id="card-count">0 / 10</span></h4>
               </div>
-              <p class="field-help">生成后自动保存在本机，最多 10 张。</p>
-              <label class="check-label"><input type="checkbox" id="select-all-cards" /> 全选（打包发送用）</label>
+              <p class="field-help">生成后自动保存在本机，最多 10 张。勾选一条即可单发，多条一起打包发送。</p>
+              <div class="library-toolbar">
+                <p class="library-selected" id="card-selected">已选 0 张</p>
+                <div class="library-toolbar-actions">
+                  <button class="text-button" id="select-all-cards" type="button" aria-pressed="false">全选</button>
+                  <button class="button button-small button-send-inline" id="send-cards" type="button" disabled>发送邮件</button>
+                </div>
+              </div>
               <p id="card-feedback" class="field-help" role="status" aria-live="polite"></p>
               <ol class="library-list" id="card-list" aria-label="已保存卡片"></ol>
             </section>
@@ -353,18 +359,6 @@
               <p class="field-help" id="email-help">
                 邮件服务可用时直接投递；否则准备邮件草稿，由你在邮箱中发送。
               </p>
-              <div class="export-block">
-                <p class="input-label">发送内容</p>
-                <p class="field-help" id="mail-selection-summary" role="status" aria-live="polite">
-                  未勾选内容，将发送当前卡片。
-                </p>
-                <div class="selection-links">
-                  <button class="text-button" id="goto-cards" type="button">去「卡片」勾选</button>
-                  <button class="text-button" id="goto-docs" type="button">去「文档」勾选</button>
-                  <button class="text-button" id="clear-selection" type="button" hidden>清空勾选</button>
-                </div>
-                <p class="field-help">附件格式随卡片生成时确定；文档按 Markdown 发送，每份一个文件。</p>
-              </div>
               <p class="config-note" id="mail-config-note" hidden>
                 当前未配置服务端邮件。可准备邮件草稿，请下载 Markdown 并在自己的邮箱中附加后发送。
               </p>
@@ -398,8 +392,14 @@
           <button class="text-button" id="clear-library" type="button" disabled>清空文档</button>
           <button class="button button-small" id="resolve-capacity" type="button" hidden>处理已满空间，保存新内容</button>
         </div>
-        <p class="field-help">在「邮件」菜单勾选文档即可发送；每份文档会转成一个 Markdown 附件。</p>
-        <label class="check-label"><input type="checkbox" id="select-all-docs" /> 全选（打包发送用）</label>
+        <p class="field-help">勾选一份即可单发，多份一起打包发送；每份文档会转成一个 Markdown 附件。</p>
+        <div class="library-toolbar">
+          <p class="library-selected" id="doc-selected">已选 0 份</p>
+          <div class="library-toolbar-actions">
+            <button class="text-button" id="select-all-docs" type="button" aria-pressed="false">全选</button>
+            <button class="button button-small button-send-inline" id="send-docs" type="button" disabled>发送邮件</button>
+          </div>
+        </div>
         <ol class="library-list" id="library-list" aria-label="已保存记录"></ol>
       </section>
 
@@ -483,7 +483,7 @@
       <div class="footer-meta">
         <span>最长 1 小时 · 每 15 分钟分段</span>
         <span aria-hidden="true">/</span>
-        <span>v1.1</span>
+        <span>v1.2</span>
       </div>
     </footer>
 

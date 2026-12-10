@@ -2036,7 +2036,6 @@ input[type="email"] {
 .card-library .library-list li > span:not(.library-item-actions) { grid-area: meta; color: var(--muted); font-size: 12px; }
 .library-item-actions { grid-area: actions; display: flex; gap: 10px; }
 .card-library .select-box { grid-area: pick; }
-.library-list li .select-box { grid-area: pick; }
 .library-entry { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: start; }
 .library-entry > .select-box { margin-top: 4px; }
 .library-entry > h3, .library-entry > p, .library-entry > details, .library-entry > .library-actions { grid-column: 2; }
@@ -2308,3 +2307,188 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
 }
 
 .export-block .card-actions { margin-top: 4px; }
+
+/* ---- v1.2 存储区操作条与卡片视觉精修 ---- */
+.library-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+  margin: 14px 0 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(252, 250, 245, 0.92), rgba(247, 242, 232, 0.92));
+  box-shadow: 0 1px 0 rgba(29, 43, 35, 0.04);
+}
+
+.library-selected {
+  margin: 0;
+  font: 600 13px/1.4 var(--font-sans);
+  letter-spacing: 0.01em;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.library-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.library-toolbar .text-button {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-size: 13px;
+}
+
+.library-toolbar .text-button:hover { border-color: var(--line-strong); background: rgba(255, 255, 255, 0.6); }
+.library-toolbar .text-button[aria-pressed="true"] { border-color: var(--green); color: var(--green); background: var(--lime-soft); }
+.library-toolbar .text-button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.button-send-inline {
+  min-width: 104px;
+  justify-content: center;
+  background: var(--green);
+  color: #fff;
+  border-color: var(--green);
+}
+
+.button-send-inline:hover:not(:disabled) { background: var(--forest-2); border-color: var(--forest-2); }
+.button-send-inline:disabled { background: var(--surface-soft); color: var(--muted-light); border-color: var(--line); }
+
+/* 卡片列表：更清晰的层级与配色 */
+.card-library .library-list li {
+  padding: 14px 16px;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.card-library .library-list li:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 6px 18px rgba(29, 43, 35, 0.06);
+  background: #fffdf8;
+}
+
+.card-library .library-list li strong { font-size: 15px; color: var(--ink); }
+
+.card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.format-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 11px/1.6 var(--font-sans);
+  font-style: normal;
+  letter-spacing: 0.02em;
+  background: var(--lime-soft);
+  color: var(--green);
+  border: 1px solid rgba(47, 107, 78, 0.18);
+}
+
+.format-chip[data-format="anki"] { background: #fdf0e2; color: #9a5a1c; border-color: rgba(154, 90, 28, 0.2); }
+.format-chip[data-format="zettel"] { background: #e8f1ec; color: var(--forest-2); border-color: rgba(36, 82, 61, 0.18); }
+.format-chip[data-format="markdown"] { background: #eef1f6; color: #3f536b; border-color: rgba(63, 83, 107, 0.18); }
+
+.card-stamp { white-space: nowrap; }
+.library-item-actions .text-button { font-size: 13px; }
+.library-item-actions .text-button:hover { color: var(--green); }
+
+.select-box {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+
+/* 文档列表：勾选框与信息对齐 */
+.library-entry { padding: 16px; background: var(--surface-soft); transition: border-color 0.18s ease, box-shadow 0.18s ease; }
+.library-entry:hover { border-color: var(--line-strong); box-shadow: 0 6px 18px rgba(29, 43, 35, 0.06); }
+.library-entry h3 { font-size: 16px; }
+.library-entry p { font-variant-numeric: tabular-nums; }
+
+/* 邮件页：更聚焦的发送区 */
+.mail-panel form { display: grid; gap: 4px; }
+.mail-panel .email-row { margin-top: 8px; }
+.mail-panel .field-help { margin-top: 10px; line-height: 1.7; }
+.mail-panel .button-send { min-height: 46px; }
+
+@media (max-width: 640px) {
+  .library-toolbar { padding: 10px 12px; }
+  .library-toolbar { gap: 10px; }
+  .library-toolbar-actions { width: 100%; justify-content: space-between; }
+  .library-selected { font-size: 12.5px; }
+  .button-send-inline { flex: 1; min-width: 0; }
+  .card-library .library-list li {
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "pick title" "pick meta" "pick actions";
+    align-items: start;
+    row-gap: 6px;
+    padding: 14px;
+  }
+  .card-library .library-list li .select-box { margin-top: 2px; }
+  .library-item-actions { grid-area: actions; justify-content: flex-start; margin-top: 6px; }
+}
+
+/* ---- v1.2 邮件页与列表节奏 ---- */
+.mail-panel { max-width: 720px; }
+.mail-panel .panel-heading { margin-bottom: 20px; }
+.mail-panel .input-label { font-size: 13px; letter-spacing: 0.04em; color: var(--ink-soft); }
+.mail-panel .email-row { gap: 12px; }
+.mail-panel #email {
+  height: 52px;
+  font-size: 16px;
+  border-radius: 13px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.mail-panel #email:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(47, 107, 78, 0.12);
+  outline: none;
+}
+.mail-panel .button-send {
+  min-height: 52px;
+  padding: 0 26px;
+  font-size: 15px;
+  border-radius: 13px;
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(47, 107, 78, 0.18);
+}
+.mail-panel .button-send:hover:not(:disabled) { background: var(--forest-2); border-color: var(--forest-2); }
+.mail-panel .button-send:disabled { background: var(--surface-soft); color: var(--muted-light); border-color: var(--line); box-shadow: none; }
+.mail-panel #email-help { margin-top: 12px; font-size: 12.5px; color: var(--ink-soft); }
+.mail-panel .field-error { margin-top: 8px; }
+.mail-panel .config-note { margin-top: 14px; }
+
+.library-actions { margin-top: 14px; gap: 8px; }
+.library-list { gap: 10px; margin-top: 14px; }
+.library-head h4 { font-size: 16px; letter-spacing: 0.01em; }
+.library-head h4 span { color: var(--muted); }
+.card-library .library-list li strong { line-height: 1.45; }
+.library-entry h3 { font: 600 15px/1.5 var(--font-serif); }
+.library-entry p { font-size: 12px; }
+.library-entry summary { font-size: 12.5px; }
+.library-entry .library-actions { margin-top: 10px; gap: 8px; }
+.library-entry .button-small { padding: 6px 12px; font-size: 12.5px; }
+.library-entry .text-button { font-size: 12.5px; }
+
+@media (max-width: 640px) {
+  .mail-panel .email-row { flex-direction: column; align-items: stretch; }
+  .mail-panel .button-send { width: 100%; min-height: 48px; }
+  .mail-panel #email { height: 48px; }
+  .library-entry { padding: 14px; }
+}
