@@ -165,6 +165,7 @@
     supportIssue: '',
     isStarting: false,
     isRecording: false,
+    wakeLock: null,
     isFinalizing: false,
     stopRequested: false,
     recognition: null,
@@ -259,7 +260,7 @@
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-hint', 'copy-md-label', 'download-md-label',
-      'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards', 'clear-cards',
+      'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards', 'clear-cards', 'record-hint',
       'select-all-docs', 'card-selected', 'doc-selected', 'send-cards', 'send-docs',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
@@ -627,6 +628,26 @@
     }
   }
 
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator) || !navigator.wakeLock) return false;
+    try {
+      state.wakeLock = await navigator.wakeLock.request('screen');
+      state.wakeLock.addEventListener('release', () => { state.wakeLock = null; });
+      return true;
+    } catch {
+      state.wakeLock = null;
+      return false;
+    }
+  }
+
+  function releaseWakeLock() {
+    const lock = state.wakeLock;
+    state.wakeLock = null;
+    if (lock && typeof lock.release === 'function') {
+      try { lock.release(); } catch { /* 已自动释放 */ }
+    }
+  }
+
   async function startRecording() {
     if (!state.canRecord || state.isRecording || state.isStarting) return;
     if (state.storageBlocked || state.pendingRecord || state.capacityResolve) return;
@@ -634,6 +655,13 @@
     if (state.store && state.store.list().length >= MAX_STORED_RECORDS && !(await requestCapacity())) return;
 
     resetSession({ preserveEmail: true, keepSupportNotice: true });
+    const wakeLocked = await requestWakeLock();
+    if (el.recordHint) {
+      el.recordHint.textContent = wakeLocked
+        ? '录制中，屏幕保持常亮。锁屏或切到其他 App 会中断识别，已转写的内容会保留。'
+        : '当前浏览器不支持屏幕常亮，请手动保持屏幕点亮；锁屏会中断识别，已转写的内容会保留。';
+      el.recordHint.classList.toggle('is-warning', !wakeLocked);
+    }
     state.isStarting = true;
     state.stopRequested = false;
     state.recognitionFatalError = '';
@@ -974,6 +1002,7 @@
     state.stopRequested = true;
     state.isRecording = false;
     state.isFinalizing = true;
+    releaseWakeLock();
     state.durationSeconds = state.startedAt
       ? Math.min(MAX_RECORDING_SECONDS, Math.max(1, Math.round((Date.now() - state.startedAt) / 1000)))
       : 0;
@@ -2652,7 +2681,9 @@
     state.configPromise = loadConfig();
     window.addEventListener('online', retryConfigSoon);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') retryConfigSoon();
+      if (document.visibilityState !== 'visible') return;
+      if (state.isRecording && !state.wakeLock) requestWakeLock();
+      retryConfigSoon();
     });
   }
 
