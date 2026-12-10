@@ -1,6 +1,6 @@
 # 项目完成状态核查
 
-核查日期：2026-12-09。代码、公开页面、本地构建分别核查；SMTP Worker 与 GitHub Pages 前端均已发布，用户已确认测试邮件中文正文及附件正常。
+核查日期：2026-12-09；2026-12-10 追加安全加固发布与 Worker 重新部署记录。代码、公开页面、本地构建分别核查；SMTP Worker 与 GitHub Pages 前端均已发布，用户已确认测试邮件中文正文及附件正常。
 
 ## 当前结论
 
@@ -108,3 +108,22 @@ GitHub Pages 前端已发布，线上核心文件 SHA-256 与本地构建一致�
 发布顺序：先部署新版邮件 Worker，保留现有 Secret 并检查能力接口；再同步 GitHub 与 Pages，核查线上文件及界面，并验证新版真实打包收件。Cloudflare 根目录自动构建继续停用，避免覆盖邮件服务。
 
 部署时发现 `keep_vars` 继承的是最新上传版本，而非正在接收流量的旧版本；最新上传的静态资源版本没有邮件配置，直接部署会漏掉设置。已恢复旧版本并改用 Worker Versions API 的 `inherit` + 指定 `version_id`，在 Cloudflare 内部继承八项设置生成上述新版。今后首次迁移、回滚后更新均应核对配置来源；不能仅凭 `keep_vars` 认定 Secret 保留。
+
+## 安全加固发布（2026-12-10，已上线）
+
+本轮提交 `c083ac5`，同时更新 GitHub Pages 静态产物与 Cloudflare Worker，88 项自动测试全部通过。
+
+- 静态页面（`index.html`、`setup.html`、`404.html`）新增页面级 CSP `meta`：`default-src 'self'`、`script-src 'self'`、`style-src 'self'`，仅放行自身资源与邮件 API 域名，不含 `unsafe-inline`/`unsafe-eval`。GitHub Pages 无法下发响应头，`frame-ancestors` 仍由服务端响应头提供。
+- `server.js` 与 `vercel.json` 的 `connect-src` 同步固定邮件 API 域名。浏览器实测发现：只改 meta 会被服务端响应头与 meta 的交集拦截，已在两侧同步修正。
+- Express 新增 `X-Permitted-Cross-Domain-Policies: none`；`/api/card`、`/api/send-email` 校验 `Origin`，同源放行、跨源 403，支持 `ALLOWED_ORIGIN` 固定白名单；非浏览器调用（无 Origin）保留并继续受限流约束。
+- 限流桶数量设上限（10000），避免伪造转发 IP 持续创建 key 撑爆内存。
+- Worker 统一返回安全响应头；`POST /api/send-email` 仅接受 `application/json`（非 JSON 返回 415）；新增隔离区内存限流兜底，边缘缓存失效时仍受限流保护。
+
+发布与验证：
+
+- GitHub Pages 部署构建 `1450224370` 状态 `built`，提交 `c083ac5`。本环境无法直连 `github.io`，改用 GitHub Contents API 核对 `docs/` 三个页面：CSP `meta` 存在，资源版本 `20261210-security-1`。
+- Worker 以 Wrangler 4.172.1 部署，版本 `23098f72-ce35-4c46-bd01-44a3c341ced0`（100% 流量）。部署前确认 4 个 Secret（`MAIL_FROM`、`SMTP_HOST`、`SMTP_USER`、`SMTP_PASS`）存在，部署后无需重填。
+- 线上 `/api/config` 返回 `mailConfigured: true`、`mailProvider: smtp`、`cardPackageVersion: 1`；恶意来源 403、`text/plain` 请求体 415；安全响应头齐全。
+- 通过线上接口向用户指定 163 邮箱发送一封示例打包邮件（仅摘要卡片，不含原始转写），返回 HTTP 200、`provider: smtp`、耗时 1.69 秒。收件确认仍由用户自行查看。
+
+遗留事项：真实麦克风持续一小时、手机系统邮件应用、新版 ZIP 实际收件仍待设备验收；Cloudflare 根目录自动构建继续保持停用，避免仓库提交覆盖邮件服务。
