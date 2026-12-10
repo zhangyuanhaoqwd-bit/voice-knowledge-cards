@@ -14,6 +14,8 @@
   const OPTIMISTIC_MAIL = window.VOICE_CARD_MAIL_AVAILABLE === true && Boolean(API_BASE);
   const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
   const Formats = window.VoiceCardFormats || null;
+  const MAX_STORED_RECORDS = (Records && Records.MAX_RECORDS) || 20;
+  const PACKAGE_CARDS_PER_EMAIL = 5;
 
   const SCREENS = ['home', 'record', 'card', 'mail', 'storage'];
 
@@ -250,6 +252,7 @@
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-format', 'export-hint', 'copy-md-label', 'download-md-label',
+      'library-export-format', 'library-export-hint', 'export-library', 'copy-library',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -634,7 +637,7 @@
     if (!state.canRecord || state.isRecording || state.isStarting) return;
     if (state.storageBlocked || state.pendingRecord || state.capacityResolve) return;
     if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
-    if (state.store && state.store.list().length >= 5 && !(await requestCapacity())) return;
+    if (state.store && state.store.list().length >= MAX_STORED_RECORDS && !(await requestCapacity())) return;
 
     resetSession({ preserveEmail: true, keepSupportNotice: true });
     state.isStarting = true;
@@ -1651,13 +1654,11 @@
     if (el.exportHint) el.exportHint.textContent = EXPORT_HINTS[format] || EXPORT_HINTS.markdown;
   }
 
-  async function copyMarkdown() {
-    const payload = currentExport();
-    if (!payload.content || state.isDirty || state.isGenerating) return;
+  async function writeClipboard(text) {
     let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(payload.content);
+        await navigator.clipboard.writeText(text);
         copied = true;
       }
     } catch {
@@ -1666,7 +1667,7 @@
     if (!copied) {
       const helper = document.createElement('textarea');
       helper.className = 'clipboard-helper';
-      helper.value = payload.content;
+      helper.value = text;
       helper.setAttribute('readonly', 'readonly');
       document.body.appendChild(helper);
       helper.select();
@@ -1677,6 +1678,25 @@
       }
       helper.remove();
     }
+    return copied;
+  }
+
+  function downloadBlob(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function copyMarkdown() {
+    const payload = currentExport();
+    if (!payload.content || state.isDirty || state.isGenerating) return;
+    const copied = await writeClipboard(payload.content);
     if (copied) {
       showToast(payload.label + ' 已复制到剪贴板。');
     } else {
@@ -1687,16 +1707,54 @@
   function downloadMarkdown() {
     const payload = currentExport();
     if (!payload.content || !state.card || state.isDirty || state.isGenerating) return;
-    const blob = new Blob([payload.content], { type: payload.mime });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = payload.filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(payload.content, payload.filename, payload.mime);
     showToast(payload.label + ' 文件已开始下载。');
+  }
+
+  function storedCards() {
+    if (!state.store) return [];
+    return state.store.list().map((record) => {
+      const card = record.card || window.VoiceCardLocal.buildCard({
+        ...record, mode: 'manual', timeZone: getTimeZone(),
+      });
+      return { ...card, title: numberedCardTitle(card.title, record.name) };
+    }).filter(Boolean);
+  }
+
+  function currentLibraryExport() {
+    if (!Formats) return null;
+    const format = el.libraryExportFormat ? el.libraryExportFormat.value : 'markdown';
+    return Formats.buildBatch(storedCards(), format);
+  }
+
+  function downloadLibraryExport() {
+    const payload = currentLibraryExport();
+    const target = el.storageFeedback;
+    if (!payload) { if (target) target.textContent = '存储空间里还没有可导出的知识卡片。'; return; }
+    downloadBlob(payload.content, payload.filename, payload.mime);
+    if (target) target.textContent = `已导出 ${payload.count} 张卡片（${payload.label}）。`;
+  }
+
+  async function copyLibraryExport() {
+    const payload = currentLibraryExport();
+    const target = el.storageFeedback;
+    if (!payload) { if (target) target.textContent = '存储空间里还没有可导出的知识卡片。'; return; }
+    const copied = await writeClipboard(payload.content);
+    if (target) {
+      target.textContent = copied
+        ? `已复制 ${payload.count} 张卡片（${payload.label}）。`
+        : '复制失败，请改用下载。';
+    }
+  }
+
+  function updateLibraryExportHint() {
+    if (!el.libraryExportHint) return;
+    const format = el.libraryExportFormat ? el.libraryExportFormat.value : 'markdown';
+    el.libraryExportHint.textContent = {
+      markdown: '把全部已保存卡片合并为一个 Markdown 文件（含要点与原始转录），便于归档。',
+      anki: '合并为一份 Anki 导入文件（.txt，制表符分隔），每张卡片含总览卡与要点卡。',
+      zettel: '合并为多条 Zettelkasten 原子笔记，用「下一张卡片」注释分隔，可拆分后放入 Obsidian。',
+    }[format] || '';
   }
 
   function buildFilename(card) {
@@ -1841,6 +1899,9 @@
     if (el.saveDocument) el.saveDocument.disabled ||= !el.transcript.value.trim();
     if (el.sendPackage) el.sendPackage.disabled ||= count === 0;
     if (el.clearLibrary) el.clearLibrary.disabled ||= count === 0;
+    if (el.exportLibrary) el.exportLibrary.disabled = busy || state.storageBlocked || count === 0;
+    if (el.copyLibrary) el.copyLibrary.disabled = busy || state.storageBlocked || count === 0;
+    updateLibraryExportHint();
     if (el.resolveCapacity) {
       el.resolveCapacity.hidden = !state.pendingRecord;
       el.resolveCapacity.disabled = state.isSending || state.isFinalizing || Boolean(state.capacityResolve) || state.storageBlocked;
@@ -1856,7 +1917,7 @@
   function renderLibrary() {
     if (!el.libraryList || !state.store) return;
     const records = state.store.list();
-    el.libraryCount.textContent = `${records.length} / 5`;
+    el.libraryCount.textContent = `${records.length} / ${MAX_STORED_RECORDS}`;
     el.libraryList.replaceChildren();
     if (!records.length) {
       const item = document.createElement('li');
@@ -1962,7 +2023,7 @@
     try {
       if (!state.store || !state.store.put(record)) {
         state.pendingRecord = record;
-        if (state.isRecording) stopRecording({ auto: true, reason: '存储空间已满，已暂停录制，请处理 5 条记录后继续。' });
+        if (state.isRecording) stopRecording({ auto: true, reason: `存储空间已满，已暂停录制，请处理 ${MAX_STORED_RECORDS} 条记录后继续。` });
         return false;
       }
       el.storageFeedback.textContent = `已自动保存 ${name}，录制继续时会创建下一条。`;
@@ -2027,34 +2088,53 @@
       const card = record.card || window.VoiceCardLocal.buildCard({ ...record, mode: 'manual', timeZone: getTimeZone() });
       return mailCard({ ...card, title: numberedCardTitle(card.title, record.name) });
     });
-    state.isSending = true; updateButtons(); setPhase('sending', `正在打包发送 ${cards.length} 张知识卡片，原始转写不会发送。`);
+    const batches = [];
+    for (let index = 0; index < cards.length; index += PACKAGE_CARDS_PER_EMAIL) {
+      batches.push(cards.slice(index, index + PACKAGE_CARDS_PER_EMAIL));
+    }
+    state.isSending = true; updateButtons();
+    setPhase('sending', `正在打包发送 ${cards.length} 张知识卡片（共 ${batches.length} 封邮件），原始转写不会发送。`);
     for (const button of [el.capacitySend, el.capacityDiscard, el.capacityCancel]) button.disabled = true;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
     let accepted = false;
+    let sentCards = 0;
     try {
-      const response = await fetch(apiUrl('/api/send-email'), { method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ to: email, cards }), signal: controller.signal });
-      const data = await readJson(response);
-      if (!response.ok || !data || !data.ok) throw new Error((data && data.error && data.error.message) || '发送失败，记录已保留。');
+      for (const batch of batches) {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
+        try {
+          const response = await fetch(apiUrl('/api/send-email'), { method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ to: email, cards: batch }), signal: controller.signal });
+          const data = await readJson(response);
+          if (!response.ok || !data || !data.ok) throw new Error((data && data.error && data.error.message) || '发送失败，记录已保留。');
+        } finally {
+          window.clearTimeout(timeout);
+        }
+        sentCards += batch.length;
+        if (batches.length > 1) setPhase('sending', `已发送 ${sentCards} / ${cards.length} 张知识卡片…`);
+      }
       accepted = true;
       state.store.clear();
       if (!overflow) resetSession({ preserveEmail: true, keepSupportNotice: true });
       renderLibrary();
-      setPhase('success', `已将 ${cards.length} 张知识卡片打包发送至 ${email}，已清空存储空间。`);
+      setPhase('success', `已将 ${cards.length} 张知识卡片分 ${batches.length} 封邮件发送至 ${email}，已清空存储空间。`);
       showSendResult('邮件已提交，ZIP 仅含知识卡片。转写文档与卡片存储空间已清空。', false);
       errorTarget.textContent = '';
       return true;
     } catch (error) {
       const message = accepted ? '邮件已发送，但清理本地记录失败。请勿重复发送；刷新检查记录后手动清空。' :
-        error.name === 'AbortError' ? '发送超时，无法确认是否投递；记录已保留。请先检查邮箱再决定是否重试。' : `未完成发送，记录已保留：${error.message}`;
+        error.name === 'AbortError'
+          ? (sentCards
+            ? `发送超时：已发出 ${sentCards} 张，其余未发送。记录已全部保留，请先检查邮箱。`
+            : '发送超时，无法确认是否投递；记录已保留。请先检查邮箱再决定是否重试。')
+          : (sentCards
+            ? `已发出 ${sentCards} 张，后续批次失败：${error.message}。记录已全部保留，请先检查邮箱。`
+            : `未完成发送，记录已保留：${error.message}`);
       errorTarget.textContent = message;
       setPhase('error', message);
       if (accepted) state.storageBlocked = true;
       return false;
     } finally {
-      window.clearTimeout(timeout);
       state.isSending = false;
       for (const button of [el.capacitySend, el.capacityDiscard, el.capacityCancel]) button.disabled = false;
       updateButtons();
@@ -2064,17 +2144,20 @@
   function bindLibraryEvents() {
     if (!el.libraryList) return;
     el.saveDocument.addEventListener('click', saveCurrentDocument);
+    if (el.exportLibrary) el.exportLibrary.addEventListener('click', downloadLibraryExport);
+    if (el.copyLibrary) el.copyLibrary.addEventListener('click', copyLibraryExport);
+    if (el.libraryExportFormat) el.libraryExportFormat.addEventListener('change', updateLibraryExportHint);
     el.resolveCapacity.addEventListener('click', resolvePendingRecord);
     el.newDocument.addEventListener('click', async () => {
       if (libraryBusy()) return;
       if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
-      if (state.store.list().length >= 5 && !(await requestCapacity())) return;
+      if (state.store.list().length >= MAX_STORED_RECORDS && !(await requestCapacity())) return;
       resetSession({ preserveEmail: true, keepSupportNotice: true }); renderLibrary(); setScreen('record'); el.transcript.focus();
     });
     el.sendPackage.addEventListener('click', async () => {
       if (libraryBusy()) return;
       if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
-      if (!window.confirm('将存储空间中的知识卡片打包发送，成功后删除全部已保存转写、卡片和当前文档，是否继续？')) return;
+      if (!window.confirm('将存储空间中的知识卡片打包发送（每封最多 5 张），全部成功后删除所有已保存转写、卡片和当前文档，是否继续？')) return;
       await sendStoredPackage();
     });
     el.clearLibrary.addEventListener('click', () => {

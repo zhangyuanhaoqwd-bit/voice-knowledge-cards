@@ -563,7 +563,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           localCardOnly: true,
           maxRecordingSeconds: 3600,
           segmentSeconds: 900,
-          maxStoredRecords: 5,
+          maxStoredRecords: 20,
           cardPackageVersion: 1,
           limits: { transcriptChars: MAX_TRANSCRIPT_CHARS },
         },

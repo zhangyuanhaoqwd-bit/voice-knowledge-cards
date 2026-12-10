@@ -66,17 +66,19 @@
     return 'knowledge-card-' + stamp(card).slice(0, 8) + '-' + stamp(card).slice(8, 12);
   }
 
-  function buildAnkiTsv(card) {
+  var ANKI_HEADER = ['#separator:tab', '#html:false', '#tags column:4'];
+
+  function ankiRows(card) {
     var title = oneLine(card && card.title) || '未命名知识卡片';
     var points = cleanPoints(card);
     var tags = cleanTags(card).map(ankiTag).filter(Boolean);
     var tagCell = tags.join(' ');
     var source = oneLine(card && card.recordedAtLabel) || recordedDate(card).toISOString().slice(0, 10);
-    var rows = ['#separator:tab', '#html:false', '#tags column:4'];
+    var rows = [];
 
     if (!points.length) {
       rows.push([title, oneLine(card && card.transcript).slice(0, 300) || '（暂无要点）', source, tagCell].join('\t'));
-      return rows.join('\n') + '\n';
+      return rows;
     }
 
     if (points.length > 1) {
@@ -88,7 +90,11 @@
         : title;
       rows.push([front, point, source, tagCell].join('\t'));
     });
-    return rows.join('\n') + '\n';
+    return rows;
+  }
+
+  function buildAnkiTsv(card) {
+    return ANKI_HEADER.concat(ankiRows(card)).join('\n') + '\n';
   }
 
   function buildZettelkasten(card) {
@@ -139,6 +145,87 @@
     return lines.join('\n') + '\n';
   }
 
+  function transcriptText(card) {
+    return String((card && card.transcript) || '').replace(/\r\n?/g, '\n').trim();
+  }
+
+  function buildBatchMarkdown(cards) {
+    var lines = ['# 知识卡片合集', '', '共 ' + cards.length + ' 张知识卡片。', ''];
+    cards.forEach(function (card, index) {
+      var title = oneLine(card && card.title) || ('知识卡片 ' + (index + 1));
+      lines.push('## ' + (index + 1) + '. ' + title, '');
+      var meta = [];
+      if (card && card.recordedAtLabel) meta.push(oneLine(card.recordedAtLabel));
+      var tags = cleanTags(card);
+      if (tags.length) meta.push(tags.map(function (tag) { return '#' + tag; }).join(' '));
+      if (meta.length) lines.push('> ' + meta.join(' · '), '');
+      var points = cleanPoints(card);
+      points.forEach(function (point) { lines.push('- ' + point); });
+      if (points.length) lines.push('');
+      var transcript = transcriptText(card);
+      if (transcript) lines.push('### 原始转录', '', transcript, '');
+      if (index < cards.length - 1) lines.push('---', '');
+    });
+    return lines.join('\n').trimEnd() + '\n';
+  }
+
+  function buildBatchAnki(cards) {
+    var rows = [];
+    cards.forEach(function (card) {
+      ankiRows(card).forEach(function (row) { rows.push(row); });
+    });
+    return ANKI_HEADER.concat(rows).join('\n') + '\n';
+  }
+
+  function buildBatchZettelkasten(cards) {
+    var separator = '\n<!-- ===== 下一张卡片 ===== -->\n\n';
+    var head = '<!-- 批量导出：' + cards.length + ' 条独立原子笔记，可用分隔标记拆分 -->\n\n';
+    return head + cards.map(function (card) { return buildZettelkasten(card); }).join(separator);
+  }
+
+  function batchStamp(cards) {
+    var latest = null;
+    cards.forEach(function (card) {
+      var date = recordedDate(card);
+      if (!latest || date.getTime() > latest.getTime()) latest = date;
+    });
+    return stamp({ recordedAt: (latest || new Date()).toISOString() });
+  }
+
+  function buildBatch(cards, format) {
+    var list = Array.isArray(cards) ? cards.filter(Boolean) : [];
+    if (!list.length) return null;
+    var fileStamp = batchStamp(list);
+    if (format === 'anki') {
+      return {
+        format: 'anki',
+        label: 'Anki 卡片',
+        count: list.length,
+        content: buildBatchAnki(list),
+        filename: 'knowledge-cards-' + fileStamp + '-anki.txt',
+        mime: 'text/tab-separated-values;charset=utf-8',
+      };
+    }
+    if (format === 'zettel') {
+      return {
+        format: 'zettel',
+        label: 'Zettelkasten 笔记集',
+        count: list.length,
+        content: buildBatchZettelkasten(list),
+        filename: 'zettel-notes-' + fileStamp + '.md',
+        mime: 'text/markdown;charset=utf-8',
+      };
+    }
+    return {
+      format: 'markdown',
+      label: 'Markdown 合集',
+      count: list.length,
+      content: buildBatchMarkdown(list),
+      filename: 'knowledge-cards-' + fileStamp + '.md',
+      mime: 'text/markdown;charset=utf-8',
+    };
+  }
+
   function buildExport(card, format, markdown) {
     if (format === 'anki') {
       return {
@@ -171,6 +258,10 @@
     buildAnkiTsv: buildAnkiTsv,
     buildZettelkasten: buildZettelkasten,
     buildExport: buildExport,
+    buildBatch: buildBatch,
+    buildBatchMarkdown: buildBatchMarkdown,
+    buildBatchAnki: buildBatchAnki,
+    buildBatchZettelkasten: buildBatchZettelkasten,
     slug: slug,
   };
 })(window);

@@ -6,7 +6,7 @@
 })(typeof window === 'object' ? window : globalThis, function () {
   'use strict';
   const KEY = 'voice-knowledge-records-v1';
-  const MAX_RECORDS = 5;
+  const MAX_RECORDS = 20;
   const SEGMENT_SECONDS = 900;
   const MAX_SECONDS = 3600;
   const MAX_CHARS = 30000;

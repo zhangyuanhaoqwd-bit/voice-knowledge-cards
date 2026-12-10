@@ -172,7 +172,7 @@ function createApp(options = {}) {
       aiModel: ai.model,
       maxRecordingSeconds: DEFAULT_MAX_RECORDING_SECONDS,
       segmentSeconds: 900,
-      maxStoredRecords: 5,
+      maxStoredRecords: 20,
       cardPackageVersion: 1,
       limits: {
         transcriptChars: MAX_TRANSCRIPT_CHARS,

@@ -111,3 +111,34 @@ test('titles with separators never break filenames or YAML', () => {
     assert.equal(row.includes('\t\t'), false);
   }
 });
+
+test('batch exports combine every card into one file per format', () => {
+  const formats = loadFormats();
+  const cards = [
+    { ...CARD, title: '第一张', recordedAt: '2026-12-10T01:00:00.000Z' },
+    { ...CARD, title: '第二张', summaryPoints: ['单条要点'], recordedAt: '2026-12-10T02:00:00.000Z' },
+  ];
+
+  const markdown = formats.buildBatch(cards, 'markdown');
+  assert.equal(markdown.count, 2);
+  assert.match(markdown.filename, /^knowledge-cards-\d{12}\.md$/);
+  assert.match(markdown.content, /# 知识卡片合集/);
+  assert.match(markdown.content, /## 1\. 第一张/);
+  assert.match(markdown.content, /## 2\. 第二张/);
+  assert.match(markdown.content, /### 原始转录/);
+
+  const anki = formats.buildBatch(cards, 'anki');
+  assert.match(anki.filename, /-anki\.txt$/);
+  const rows = anki.content.trimEnd().split('\n');
+  assert.deepEqual(rows.slice(0, 3), ['#separator:tab', '#html:false', '#tags column:4']);
+  // 第一张：总览 + 3 要点 = 4 行；第二张：1 行
+  assert.equal(rows.length, 3 + 4 + 1);
+  for (const row of rows.slice(3)) assert.equal(row.split('\t').length, 4);
+
+  const zettel = formats.buildBatch(cards, 'zettel');
+  assert.match(zettel.filename, /^zettel-notes-\d{12}\.md$/);
+  assert.equal((zettel.content.match(/type: permanent-note/g) || []).length, 2);
+  assert.equal((zettel.content.match(/下一张卡片/g) || []).length, 1);
+
+  assert.equal(formats.buildBatch([], 'markdown'), null);
+});

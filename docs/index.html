@@ -18,12 +18,12 @@
     />
     <title>录音转知识卡片工具 · 把说出来的想法留下来</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261210-export-1" />
-    <script src="local-card.js?v=20261210-export-1" defer></script>
-    <script src="card-formats.js?v=20261210-export-1" defer></script>
-    <script src="record-store.js?v=20261210-export-1" defer></script>
-    <script src="config.js?v=20261210-export-1" defer></script>
-    <script src="app.js?v=20261210-export-1" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261210-batch-1" />
+    <script src="local-card.js?v=20261210-batch-1" defer></script>
+    <script src="card-formats.js?v=20261210-batch-1" defer></script>
+    <script src="record-store.js?v=20261210-batch-1" defer></script>
+    <script src="config.js?v=20261210-batch-1" defer></script>
+    <script src="app.js?v=20261210-batch-1" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -361,9 +361,9 @@
         <div class="panel-heading">
           <div class="heading-lockup"><span class="section-index">04</span><div>
             <h2 id="library-title">我的存储空间</h2>
-            <p>每条包含转写文档与知识卡片，最多保存 5 条</p>
+            <p>每条包含转写文档与知识卡片，最多保存 20 条</p>
           </div></div>
-          <span class="panel-badge" id="library-count">0 / 5</span>
+          <span class="panel-badge" id="library-count">0 / 20</span>
         </div>
         <p class="field-help">记录保存在当前设备的浏览器里，刷新后仍可查看。清理浏览器数据会删除记录。邮件只包含知识卡片，不包含原始转写。</p>
         <p id="storage-feedback" class="field-help" role="status" aria-live="polite"></p>
@@ -374,7 +374,20 @@
           <button class="text-button" id="clear-library" type="button" disabled>清空存储空间</button>
           <button class="button button-small" id="resolve-capacity" type="button" hidden>处理已满空间，保存新内容</button>
         </div>
-        <p class="field-help">打包发送使用上方填写的接收邮箱；发送成功后清空存储空间和当前文档。未生成卡片的记录会先在本地整理。</p>
+        <p class="field-help">打包发送使用上方填写的接收邮箱，每封最多 5 张，全部成功后清空存储空间和当前文档。未生成卡片的记录会先在本地整理。</p>
+        <div class="export-block">
+          <label class="input-label" for="library-export-format">批量导出存储中的知识卡片</label>
+          <select id="library-export-format" class="export-select">
+            <option value="markdown">Markdown 合集</option>
+            <option value="anki">Anki 卡片（TSV）</option>
+            <option value="zettel">Zettelkasten 笔记集</option>
+          </select>
+          <p class="field-help" id="library-export-hint">把全部已保存卡片合并为一个文件：Markdown 合集便于归档，Anki 可直接导入，Zettelkasten 为多条原子笔记。</p>
+          <div class="library-actions">
+            <button class="button button-small" id="export-library" type="button" disabled>下载批量导出文件</button>
+            <button class="text-button" id="copy-library" type="button" disabled>复制导出内容</button>
+          </div>
+        </div>
         <ol class="library-list" id="library-list" aria-label="已保存记录"></ol>
       </section>
 
@@ -401,7 +414,7 @@
                 <circle cx="18" cy="16.5" r="2.5" />
               </svg>
             </span>
-            <h3>本机保存，最多五条</h3>
+            <h3>本机保存，最多二十条</h3>
             <p>转写与卡片仅保存在当前浏览器，可刷新后查看。打包发送成功后清空；音频不保存。</p>
           </article>
           <article class="principle-card">
@@ -464,8 +477,8 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     <dialog id="capacity-dialog" aria-labelledby="capacity-title">
-      <h2 id="capacity-title">已存满 5 条，要先发送吗？</h2>
-      <p>选择“是”会把这 5 条知识卡片打包发送，成功后清空。选择“否”会直接删除这 5 条转写和卡片。新的内容会在腾出空间后保存。</p>
+      <h2 id="capacity-title">已存满 20 条，要先发送吗？</h2>
+      <p>选择“是”会把这些知识卡片按每封 5 张分批发送，全部成功后清空。选择“否”会直接删除全部转写和卡片。新的内容会在腾出空间后保存。</p>
       <label for="capacity-email">接收邮箱</label>
       <input id="capacity-email" type="email" autocomplete="email" placeholder="you@example.com" />
       <p id="capacity-error" role="alert"></p>

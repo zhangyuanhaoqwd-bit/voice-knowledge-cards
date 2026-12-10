@@ -304,3 +304,46 @@ test('configured mail keeps sending available when capability check fails', asyn
   assert.equal(instance.state.configLoaded, true);
   assert.equal(instance.el.mailConfigNote.hidden, false);
 });
+
+function storeWith(count) {
+  const { createStore } = require('../public/record-store');
+  let saved = null;
+  const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
+  const store = createStore(storage); store.load();
+  for (let i = 0; i < count; i++) {
+    store.put({ id: `r${i}`, name: `文档${i}`, transcript: 'T', card: { title: `卡片${i}`, summaryPoints: ['摘要'], tags: [] } });
+  }
+  return store;
+}
+
+function packageInstance(instance, store) {
+  ready(instance);
+  Object.assign(instance.state, { store, mailConfigured: true, packageSupported: true, staticMode: false });
+  for (const key of ['storageFeedback', 'capacityEmail', 'capacitySend', 'capacityDiscard', 'capacityCancel', 'capacityError']) instance.el[key] = element();
+  instance.el.email.value = 'test@example.com';
+}
+
+test('bundle splits more than five cards into multiple emails and clears after all succeed', async () => {
+  const calls = [];
+  const instance = app({ fetch: async (_, options) => { calls.push(JSON.parse(options.body).cards.length); return { ok: true, json: async () => ({ ok: true }) }; } });
+  const store = storeWith(12);
+  packageInstance(instance, store);
+  assert.equal(await instance.sendStoredPackage(), true);
+  assert.deepEqual(calls, [5, 5, 2]);
+  assert.equal(store.list().length, 0);
+});
+
+test('bundle keeps every record when a later email batch fails', async () => {
+  let call = 0;
+  const instance = app({ fetch: async () => {
+    call += 1;
+    if (call === 1) return { ok: true, json: async () => ({ ok: true }) };
+    return { ok: false, json: async () => ({ ok: false, error: { message: 'provider rejected' } }) };
+  } });
+  const store = storeWith(7);
+  packageInstance(instance, store);
+  assert.equal(await instance.sendStoredPackage(), false);
+  assert.equal(call, 2);
+  assert.equal(store.list().length, 7);
+  assert.match(instance.el.storageFeedback.textContent, /已发出 5 张/);
+});
