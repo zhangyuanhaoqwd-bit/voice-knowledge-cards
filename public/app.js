@@ -13,6 +13,7 @@
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const OPTIMISTIC_MAIL = window.VOICE_CARD_MAIL_AVAILABLE === true && Boolean(API_BASE);
   const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
+  const Formats = window.VoiceCardFormats || null;
 
   const SCREENS = ['home', 'record', 'card', 'mail', 'storage'];
 
@@ -248,6 +249,7 @@
       'copy-mail',
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
+      'export-format', 'export-hint', 'copy-md-label', 'download-md-label',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -379,6 +381,7 @@
       }
     }
     updateTabBadges();
+    updateExportControls();
     updateLibraryButtons();
     for (const button of [el.copyMd, el.downloadMd]) {
       if (button) button.disabled = !state.card || busy || state.isDirty;
@@ -1618,12 +1621,43 @@
     });
   }
 
+  const EXPORT_HINTS = {
+    markdown: '标准 Markdown，带 YAML front matter，可直接归档到笔记库。',
+    anki: 'Anki 导入文件（.txt，制表符分隔）。在 Anki 中选择「文件 → 导入」，保留标签列即可。',
+    zettel: 'Obsidian / Logseq 可用的原子笔记，含唯一 ID、标签与关联建议。',
+  };
+
+  function currentExport() {
+    const format = el.exportFormat ? el.exportFormat.value : 'markdown';
+    if (Formats && state.card) return Formats.buildExport(state.card, format, state.markdown);
+    return {
+      format: 'markdown',
+      label: 'Markdown',
+      content: state.markdown || '',
+      filename: state.card ? buildFilename(state.card) : 'knowledge-card.md',
+      mime: 'text/markdown;charset=utf-8',
+    };
+  }
+
+  function updateExportControls() {
+    const format = el.exportFormat ? el.exportFormat.value : 'markdown';
+    const labels = {
+      markdown: { copy: '复制 Markdown', download: '下载 .md' },
+      anki: { copy: '复制 Anki 卡片', download: '下载 .txt' },
+      zettel: { copy: '复制 Zettelkasten', download: '下载 .md' },
+    }[format] || { copy: '复制 Markdown', download: '下载 .md' };
+    if (el.copyMdLabel) el.copyMdLabel.textContent = labels.copy;
+    if (el.downloadMdLabel) el.downloadMdLabel.textContent = labels.download;
+    if (el.exportHint) el.exportHint.textContent = EXPORT_HINTS[format] || EXPORT_HINTS.markdown;
+  }
+
   async function copyMarkdown() {
-    if (!state.markdown || state.isDirty || state.isGenerating) return;
+    const payload = currentExport();
+    if (!payload.content || state.isDirty || state.isGenerating) return;
     let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(state.markdown);
+        await navigator.clipboard.writeText(payload.content);
         copied = true;
       }
     } catch {
@@ -1632,7 +1666,7 @@
     if (!copied) {
       const helper = document.createElement('textarea');
       helper.className = 'clipboard-helper';
-      helper.value = state.markdown;
+      helper.value = payload.content;
       helper.setAttribute('readonly', 'readonly');
       document.body.appendChild(helper);
       helper.select();
@@ -1644,24 +1678,25 @@
       helper.remove();
     }
     if (copied) {
-      showToast('Markdown 已复制到剪贴板。');
+      showToast(payload.label + ' 已复制到剪贴板。');
     } else {
       showToast('复制失败，请展开 Markdown 预览手动选择文本。', { error: true });
     }
   }
 
   function downloadMarkdown() {
-    if (!state.markdown || !state.card || state.isDirty || state.isGenerating) return;
-    const blob = new Blob([state.markdown], { type: 'text/markdown;charset=utf-8' });
+    const payload = currentExport();
+    if (!payload.content || !state.card || state.isDirty || state.isGenerating) return;
+    const blob = new Blob([payload.content], { type: payload.mime });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = buildFilename(state.card);
+    anchor.download = payload.filename;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Markdown 文件已开始下载。');
+    showToast(payload.label + ' 文件已开始下载。');
   }
 
   function buildFilename(card) {
@@ -1694,6 +1729,7 @@
     el.transcript.addEventListener('input', handleTranscriptInput);
     el.clearBtn.addEventListener('click', handleClear);
     el.copyMd.addEventListener('click', copyMarkdown);
+    if (el.exportFormat) el.exportFormat.addEventListener('change', updateExportControls);
     el.downloadMd.addEventListener('click', downloadMarkdown);
     if (el.copyMail) el.copyMail.addEventListener('click', copyMailDraft);
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);

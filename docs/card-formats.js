@@ -1,0 +1,176 @@
+/* 卡片导出格式：Anki（Tab 分隔文本）与 Zettelkasten（原子笔记）。
+   纯函数，不访问网络；由 app.js 调用。 */
+(function (global) {
+  'use strict';
+
+  function pad(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function recordedDate(card) {
+    var date = new Date((card && card.recordedAt) || Date.now());
+    return Number.isNaN(date.getTime()) ? new Date() : date;
+  }
+
+  function stamp(card) {
+    var date = recordedDate(card);
+    return date.getUTCFullYear() + pad(date.getUTCMonth() + 1) + pad(date.getUTCDate()) +
+      pad(date.getUTCHours()) + pad(date.getUTCMinutes());
+  }
+
+  function oneLine(value) {
+    return String(value == null ? '' : value)
+      .replace(/[\t\r\n]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  function cleanPoints(card) {
+    return Array.isArray(card && card.summaryPoints)
+      ? card.summaryPoints.map(oneLine).filter(Boolean)
+      : [];
+  }
+
+  function cleanTags(card) {
+    return Array.isArray(card && card.tags)
+      ? card.tags.map(oneLine).filter(Boolean)
+      : [];
+  }
+
+  function slug(text, maxLength) {
+    var value = String(text == null ? '' : text)
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return value.slice(0, maxLength || 40) || 'knowledge-card';
+  }
+
+  function shortHash(text) {
+    var hash = 5381;
+    var value = String(text || '');
+    for (var i = 0; i < value.length; i += 1) {
+      hash = ((hash << 5) + hash + value.charCodeAt(i)) >>> 0;
+    }
+    return hash.toString(36).slice(0, 6);
+  }
+
+  function ankiTag(tag) {
+    return oneLine(tag)
+      .replace(/[\s,;]+/g, '_')
+      .replace(/[^\w\u4e00-\u9fff#_\-]/g, '')
+      .slice(0, 30);
+  }
+
+  function baseName(card) {
+    return 'knowledge-card-' + stamp(card).slice(0, 8) + '-' + stamp(card).slice(8, 12);
+  }
+
+  function buildAnkiTsv(card) {
+    var title = oneLine(card && card.title) || '未命名知识卡片';
+    var points = cleanPoints(card);
+    var tags = cleanTags(card).map(ankiTag).filter(Boolean);
+    var tagCell = tags.join(' ');
+    var source = oneLine(card && card.recordedAtLabel) || recordedDate(card).toISOString().slice(0, 10);
+    var rows = ['#separator:tab', '#html:false', '#tags column:4'];
+
+    if (!points.length) {
+      rows.push([title, oneLine(card && card.transcript).slice(0, 300) || '（暂无要点）', source, tagCell].join('\t'));
+      return rows.join('\n') + '\n';
+    }
+
+    if (points.length > 1) {
+      rows.push([title, points.join(' · '), source, tagCell].join('\t'));
+    }
+    points.forEach(function (point, index) {
+      var front = points.length > 1
+        ? '《' + title + '》第 ' + (index + 1) + ' 条要点是什么？'
+        : title;
+      rows.push([front, point, source, tagCell].join('\t'));
+    });
+    return rows.join('\n') + '\n';
+  }
+
+  function buildZettelkasten(card) {
+    var title = oneLine(card && card.title) || '未命名知识卡片';
+    var points = cleanPoints(card);
+    var tags = cleanTags(card);
+    var id = stamp(card).slice(0, 8) + '-' + shortHash(title + points.join('|'));
+    var created = recordedDate(card).toISOString();
+    var lines = [
+      '---',
+      'id: ' + id,
+      'title: ' + JSON.stringify(title),
+      'created: ' + created,
+      'type: permanent-note',
+      'source: voice-knowledge-cards',
+      'tags: ' + JSON.stringify(tags),
+      '---',
+      '',
+      '# ' + title,
+      '',
+    ];
+
+    if (points.length) {
+      points.forEach(function (point) {
+        lines.push('- ' + point);
+      });
+    } else {
+      lines.push('> ' + (oneLine(card && card.transcript).slice(0, 200) || '（暂无要点）'));
+    }
+
+    lines.push('', '## 关联建议');
+    if (tags.length) {
+      tags.forEach(function (tag) {
+        lines.push('- [[' + tag + ']]');
+      });
+    } else {
+      lines.push('- （生成标签后这里会自动给出可链接的主题）');
+    }
+
+    lines.push('', '## 出处');
+    var source = '录音知识卡片';
+    if (card && card.recordedAtLabel) source += ' · ' + oneLine(card.recordedAtLabel);
+    if (card && Number(card.durationSeconds) > 0) {
+      var total = Math.round(Number(card.durationSeconds));
+      source += ' · 时长 ' + pad(Math.floor(total / 60)) + ':' + pad(total % 60);
+    }
+    lines.push('- ' + source);
+    return lines.join('\n') + '\n';
+  }
+
+  function buildExport(card, format, markdown) {
+    if (format === 'anki') {
+      return {
+        format: 'anki',
+        label: 'Anki 卡片',
+        content: buildAnkiTsv(card),
+        filename: baseName(card) + '-anki.txt',
+        mime: 'text/tab-separated-values;charset=utf-8',
+      };
+    }
+    if (format === 'zettel') {
+      return {
+        format: 'zettel',
+        label: 'Zettelkasten 笔记',
+        content: buildZettelkasten(card),
+        filename: 'zettel-' + stamp(card) + '-' + slug(card && card.title, 30) + '.md',
+        mime: 'text/markdown;charset=utf-8',
+      };
+    }
+    return {
+      format: 'markdown',
+      label: 'Markdown',
+      content: String(markdown || ''),
+      filename: baseName(card) + '.md',
+      mime: 'text/markdown;charset=utf-8',
+    };
+  }
+
+  global.VoiceCardFormats = {
+    buildAnkiTsv: buildAnkiTsv,
+    buildZettelkasten: buildZettelkasten,
+    buildExport: buildExport,
+    slug: slug,
+  };
+})(window);

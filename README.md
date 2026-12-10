@@ -27,6 +27,7 @@
 - **结构化知识卡片**：标题、摘要要点、原始转录、录制时间、时区、时长、标签。
 - **AI 整理**：后端支持任意 OpenAI Chat Completions 兼容服务（默认示例为 DeepSeek）；未配置或调用失败时自动降级为本地抽取式整理。
 - **标准 Markdown**：带 YAML front matter，可直接保存为 `.md` 到 Obsidian、Logseq、Notion 导入目录等知识库。
+- **多种知识卡片格式**：卡片页可选择导出 **Markdown / Anki 卡片（TSV，可直接导入）/ Zettelkasten 原子笔记（含唯一 ID、标签与关联建议）**，一键复制或下载。
 - **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP；静态模式只准备知识卡片摘要草稿，提供邮件应用、Gmail、Outlook 入口和复制正文；草稿不视为已送达，不清空本机记录。
 - **双运行模式**：`server.js` 完整后端；`docs/` 为无需服务器的 GitHub Pages 静态版，自动降级为浏览器本地卡片。
 - **异常分支**：麦克风拒绝、无转写内容、邮箱格式错误、邮件服务未配置、发送失败都有中文提示。

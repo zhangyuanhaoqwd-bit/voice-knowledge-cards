@@ -2248,3 +2248,33 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
   .app-tab span { font-size: 9px; }
   .app-tab svg { width: 19px; height: 19px; }
 }
+
+/* 卡片导出格式选择 */
+.export-block {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 14px;
+  background: rgba(231, 240, 216, .38);
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+}
+
+.export-block .input-label { margin: 0; }
+
+.export-select {
+  width: 100%;
+  padding: 10px 12px;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.export-select:focus-visible {
+  outline: 2px solid var(--green, #18372a);
+  outline-offset: 2px;
+}
+
+.export-block .card-actions { margin-top: 4px; }

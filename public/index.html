@@ -18,11 +18,12 @@
     />
     <title>录音转知识卡片工具 · 把说出来的想法留下来</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261210-home-1" />
-    <script src="local-card.js?v=20261210-home-1" defer></script>
-    <script src="record-store.js?v=20261210-home-1" defer></script>
-    <script src="config.js?v=20261210-home-1" defer></script>
-    <script src="app.js?v=20261210-home-1" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261210-export-1" />
+    <script src="local-card.js?v=20261210-export-1" defer></script>
+    <script src="card-formats.js?v=20261210-export-1" defer></script>
+    <script src="record-store.js?v=20261210-export-1" defer></script>
+    <script src="config.js?v=20261210-export-1" defer></script>
+    <script src="app.js?v=20261210-export-1" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -271,21 +272,30 @@
                 <p id="card-transcript"></p>
               </details>
 
-              <div class="card-actions">
-                <button class="button button-small" id="copy-md" type="button">
-                  <svg viewBox="0 0 18 18" aria-hidden="true">
-                    <rect x="6" y="6" width="8" height="9" rx="1.5" />
-                    <path d="M12 6V4.5A1.5 1.5 0 0 0 10.5 3h-6A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H6" />
-                  </svg>
-                  复制 Markdown
-                </button>
-                <button class="button button-small" id="download-md" type="button">
-                  <svg viewBox="0 0 18 18" aria-hidden="true">
-                    <path d="M9 2v9m0 0 3.2-3.2M9 11 5.8 7.8M3 14.5h12" />
-                  </svg>
-                  下载 .md
-                </button>
-                <button class="text-button" id="regen-btn" type="button">重新整理</button>
+              <div class="export-block">
+                <label class="input-label" for="export-format">导出为</label>
+                <select id="export-format" class="export-select">
+                  <option value="markdown">Markdown 文档</option>
+                  <option value="anki">Anki 卡片（TSV）</option>
+                  <option value="zettel">Zettelkasten 笔记</option>
+                </select>
+                <p class="field-help" id="export-hint">标准 Markdown，带 YAML front matter，可直接归档到笔记库。</p>
+                <div class="card-actions">
+                  <button class="button button-small" id="copy-md" type="button">
+                    <svg viewBox="0 0 18 18" aria-hidden="true">
+                      <rect x="6" y="6" width="8" height="9" rx="1.5" />
+                      <path d="M12 6V4.5A1.5 1.5 0 0 0 10.5 3h-6A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H6" />
+                    </svg>
+                    <span id="copy-md-label">复制 Markdown</span>
+                  </button>
+                  <button class="button button-small" id="download-md" type="button">
+                    <svg viewBox="0 0 18 18" aria-hidden="true">
+                      <path d="M9 2v9m0 0 3.2-3.2M9 11 5.8 7.8M3 14.5h12" />
+                    </svg>
+                    <span id="download-md-label">下载 .md</span>
+                  </button>
+                  <button class="text-button" id="regen-btn" type="button">重新整理</button>
+                </div>
               </div>
 
               <details class="markdown-details">
