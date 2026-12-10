@@ -586,24 +586,24 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       if (transcript.trim().length < 8) {
         return fail(env, 422, 'INVALID_TRANSCRIPT', '转写内容太短，无法提炼。');
       }
-      let card = null;
+      let result = null;
       try {
-        card = await ai.summarizeWithAi({
+        result = await ai.generateCard({
           transcript,
           recordedAt: body.recordedAt,
           timeZone: body.timeZone,
           durationSeconds: Number(body.durationSeconds) || 0,
           mode: body.mode === 'manual' ? 'manual' : 'recording',
-          config: ai.readAiConfig(env),
+          env,
           timeoutMs: 25000,
         });
       } catch {
-        card = null;
+        result = null;
       }
-      if (!card) {
+      if (!result || result.engine !== 'ai') {
         return fail(env, 502, 'AI_UNAVAILABLE', '大模型提炼暂时不可用，请使用本地抽取。');
       }
-      return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, card }, 200, env);
+      return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, card: result.card }, 200, env);
     }
 
     if (request.method === 'GET' && url.pathname === '/api/config') {
