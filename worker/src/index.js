@@ -586,15 +586,20 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       if (transcript.trim().length < 8) {
         return fail(env, 422, 'INVALID_TRANSCRIPT', '转写内容太短，无法提炼。');
       }
-      const card = await ai.summarizeWithAi({
-        transcript,
-        recordedAt: body.recordedAt,
-        timeZone: body.timeZone,
-        durationSeconds: Number(body.durationSeconds) || 0,
-        mode: body.mode === 'manual' ? 'manual' : 'recording',
-        config: ai.readAiConfig(env),
-        timeoutMs: 25000,
-      });
+      let card = null;
+      try {
+        card = await ai.summarizeWithAi({
+          transcript,
+          recordedAt: body.recordedAt,
+          timeZone: body.timeZone,
+          durationSeconds: Number(body.durationSeconds) || 0,
+          mode: body.mode === 'manual' ? 'manual' : 'recording',
+          config: ai.readAiConfig(env),
+          timeoutMs: 25000,
+        });
+      } catch {
+        card = null;
+      }
       if (!card) {
         return fail(env, 502, 'AI_UNAVAILABLE', '大模型提炼暂时不可用，请使用本地抽取。');
       }

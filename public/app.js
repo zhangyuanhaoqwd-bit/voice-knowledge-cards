@@ -1517,7 +1517,6 @@
       const local = buildLocalFallback(transcript, recordedAt, mode);
       if (local) {
         if (state.mailConfigured === true) {
-          state.localCardOnly = true;
           commitGeneratedCard(local.card, local.markdown, {
             format: selectedCardFormat(),
             notice: '卡片接口不可用，已切换为浏览器本地整理；邮件仍由云端服务直接投递。',
