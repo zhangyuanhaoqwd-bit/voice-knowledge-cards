@@ -17,6 +17,7 @@ const files = [
   'setup.html',
   'setup.js',
   'favicon.svg',
+  'apple-touch-icon.png',
   '404.html',
   'robots.txt',
 ];

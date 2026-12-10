@@ -81,7 +81,7 @@ test('health and config endpoints expose no secrets or hardcoded mail address', 
 
   const config = await jsonRequest(defaultBase, '/api/config', undefined, 'GET');
   assert.equal(config.response.status, 200);
-  assert.equal(config.data.appName, '录音转知识卡片工具');
+  assert.equal(config.data.appName, '音传文');
   assert.equal(config.data.mailConfigured, false);
   assert.equal(config.data.aiConfigured, false);
   assert.equal(config.data.maxRecordingSeconds, 3600);
@@ -103,7 +103,7 @@ test('the public page is served with strict security headers', async () => {
   assert.equal(response.headers.get('x-frame-options'), 'DENY');
   assert.equal(response.headers.get('x-permitted-cross-domain-policies'), 'none');
   const html = await response.text();
-  assert.match(html, /录音转知识卡片/);
+  assert.match(html, /音传文/);
   assert.match(html, /开始录制/);
   assert.match(html, /结束录制/);
 });

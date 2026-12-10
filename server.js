@@ -170,7 +170,7 @@ function createApp(options = {}) {
     const ai = getAiStatus(env);
     res.json({
       ok: true,
-      appName: '录音转知识卡片工具',
+      appName: '音传文',
       mailConfigured: mail.configured,
       mailProvider: mail.provider,
       aiConfigured: ai.configured,
@@ -365,7 +365,7 @@ function startServer() {
   const server = app.listen(port, host, () => {
     const mail = mailStatus(process.env);
     const ai = getAiStatus(process.env);
-    console.log(`录音转知识卡片工具已启动：http://localhost:${port}`);
+    console.log(`音传文已启动：http://localhost:${port}`);
     console.log(`AI 整理：${ai.configured ? `已配置（${ai.model}）` : '未配置，使用本地整理'}`);
     console.log(`邮件服务：${mail.configured ? `已配置（${mail.provider}）` : '未配置'}`);
   });

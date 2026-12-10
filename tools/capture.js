@@ -319,7 +319,7 @@ async function simulateEmailSuccess(cdp) {
       if (params.request.url.includes('/api/config')) {
         const body = JSON.stringify({
           ok: true,
-          appName: '录音转知识卡片工具',
+          appName: '音传文',
           mailConfigured: true,
           mailProvider: 'mock',
           aiConfigured: false,

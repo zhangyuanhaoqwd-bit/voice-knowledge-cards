@@ -349,7 +349,7 @@ function normalizePoints(rawPoints, limit) {
       'recorded_at_local: ' +
         JSON.stringify(label + '（' + (card.timeZone || 'UTC') + '）'),
       'duration_seconds: ' + (Number(card.durationSeconds) || 0),
-      'source: "录音转知识卡片工具"',
+      'source: "音传文"',
       'tags: ' + JSON.stringify(tags),
       '---',
       '',
@@ -380,7 +380,7 @@ function normalizePoints(rawPoints, limit) {
       '',
       '---',
       '',
-      '*由「录音转知识卡片工具」自动生成。原始转录未经改写，音频未由本应用保存。*',
+      '*由「音传文」自动生成。原始转录未经改写，音频未由本应用保存。*',
       '',
     );
     return lines.join('\n');

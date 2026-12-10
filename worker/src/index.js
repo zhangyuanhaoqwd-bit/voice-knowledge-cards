@@ -242,7 +242,7 @@ function buildMarkdown(card) {
     `recorded_at: ${yamlString(card.recordedAt)}`,
     `recorded_at_local: ${yamlString(`${card.recordedAtLabel}（${card.timeZone}）`)}`,
     `duration_seconds: ${card.durationSeconds}`,
-    'source: "录音转知识卡片工具"',
+    'source: "音传文"',
     `tags: ${JSON.stringify(card.tags)}`,
     '---',
     '',
@@ -260,7 +260,7 @@ function buildMarkdown(card) {
     '',
     '---',
     '',
-    '*由「录音转知识卡片工具」自动生成。原始转录未经改写，音频未由本应用保存。*',
+    '*由「音传文」自动生成。原始转录未经改写，音频未由本应用保存。*',
     '',
   ].join('\n');
 }
@@ -278,7 +278,7 @@ function buildEmailText(card) {
     card.transcript,
     '',
     'Markdown 文件已作为附件发送，可直接保存到你的笔记知识库。',
-    '—— 录音转知识卡片工具',
+    '—— 音传文',
   ].join('\n');
 }
 
@@ -322,7 +322,7 @@ function buildEmailHtml(card) {
       </td></tr>
       <tr><td style="padding:20px 30px 26px;border-top:1px solid #e7e1d5;font-size:12px;line-height:1.7;color:#7b8a7f;">
         Markdown 文档已作为附件发送，可直接保存到你的笔记知识库。<br>
-        由「录音转知识卡片工具」生成 · 音频未由本站保存
+        由「音传文」生成 · 音频未由本站保存
       </td></tr>
     </table>
   </td></tr></table>
@@ -613,7 +613,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       return json(
         {
           ok: true,
-          appName: '录音转知识卡片工具',
+          appName: '音传文',
           mailConfigured: configured,
           mailProvider: configured ? mailProvider(env) : null,
           aiConfigured: ai.getAiStatus(env).configured,

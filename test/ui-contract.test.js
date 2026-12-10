@@ -22,7 +22,7 @@ test('the HTML contains all element ids referenced by the application', () => {
 });
 
 test('the page exposes the required recording, card, and email flows', () => {
-  assert.match(html, /<title>录音转知识卡片工具/);
+  assert.match(html, /<title>音传文/);
   assert.match(html, /开始录制/);
   assert.match(html, /结束录制/);
   assert.match(html, /生成知识卡片/);

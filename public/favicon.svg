@@ -1,4 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#18372a"/>
-  <path d="M14 35v-6M23 42V22M32 48V16M41 40V24M50 35v-6" fill="none" stroke="#dce8b8" stroke-width="4" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#24523d"/>
+      <stop offset="1" stop-color="#18372a"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="16" y1="18" x2="48" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e8f2c8"/>
+      <stop offset="1" stop-color="#b9d98f"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <g fill="url(#wave)">
+    <rect x="15" y="28" width="5" height="8" rx="2.5"/>
+    <rect x="23.5" y="21" width="5" height="22" rx="2.5"/>
+    <rect x="32" y="15" width="5" height="34" rx="2.5"/>
+    <rect x="40.5" y="23" width="5" height="18" rx="2.5"/>
+    <rect x="49" y="30" width="5" height="4" rx="2"/>
+  </g>
+  <path d="M22 52h20" stroke="#dce8b8" stroke-width="3.2" stroke-linecap="round" opacity="0.55"/>
 </svg>
