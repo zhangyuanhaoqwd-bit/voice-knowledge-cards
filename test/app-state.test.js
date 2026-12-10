@@ -273,3 +273,17 @@ test('a healthy capability check never schedules a retry', async () => {
   assert.equal(instance.state.staticMode, false);
   assert.equal(instance.state.configRetryTimer, null);
 });
+
+test('local-only mode generates cards without waiting for capability detection', async () => {
+  const instance = app({ loadLocal: true });
+  ready(instance);
+  instance.state.localCardOnly = true;
+  instance.state.card = null;
+  instance.state.markdown = '';
+  instance.state.configPromise = new Promise(() => {});
+  instance.el.transcript.value = '本地生成测试：发布计划与登录修复。';
+  await instance.generateCard();
+  assert.equal(instance.state.isGenerating, false);
+  assert.ok(instance.state.card, '能力检测挂起时仍应生成卡片');
+  assert.equal(instance.el.transcript.readOnly, false);
+});

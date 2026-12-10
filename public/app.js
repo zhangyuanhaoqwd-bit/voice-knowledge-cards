@@ -7,7 +7,7 @@
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
-  const CONFIG_TIMEOUT_MS = 12000;
+  const CONFIG_TIMEOUT_MS = 8000;
   const CONFIG_RETRY_DELAYS = [2000, 6000, 15000, 30000];
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
@@ -444,17 +444,32 @@
 
   function describeConfigFailure(error) {
     if (!error) return '服务返回异常';
-    if (error.name === 'AbortError') return '请求超时';
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') return '请求超时';
     return String(error.message || error.name || '未知错误').slice(0, 80);
   }
 
   async function probeReachability() {
+    // no-cors 不受 CORS 限制：能完成说明网络可达，失败则是网络层问题。
+    const controller = new AbortController();
+    let timer = null;
+    const timeout = new Promise((resolve, reject) => {
+      timer = window.setTimeout(() => {
+        controller.abort();
+        const error = new Error('probe timeout');
+        error.name = 'TimeoutError';
+        reject(error);
+      }, 5000);
+    });
     try {
-      // no-cors 不受 CORS 限制：能完成说明网络可达，失败则是网络层问题。
-      await fetch(apiUrl('/api/health'), { mode: 'no-cors' });
+      await Promise.race([
+        fetch(apiUrl('/api/health'), { mode: 'no-cors', signal: controller.signal }),
+        timeout,
+      ]);
       return '网络可达';
-    } catch {
-      return '网络不可达';
+    } catch (error) {
+      return error && error.name === 'TimeoutError' ? '网络探测超时' : '网络不可达';
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
     }
   }
 
@@ -468,14 +483,26 @@
     }
     state.configInFlight = true;
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
+    let timer = null;
+    // Safari 偶发请求长期挂起，abort 也可能不生效，故用独立超时 Promise 兜底。
+    const timeoutPromise = new Promise((resolve, reject) => {
+      timer = window.setTimeout(() => {
+        controller.abort();
+        const error = new Error('请求超时');
+        error.name = 'TimeoutError';
+        reject(error);
+      }, CONFIG_TIMEOUT_MS);
+    });
     let healthy = false;
     let failure = null;
     try {
-      const response = await fetch(apiUrl('/api/config'), {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
+      const response = await Promise.race([
+        fetch(apiUrl('/api/config'), {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        }),
+        timeoutPromise,
+      ]);
       if (!response.ok) return;
       const data = await response.json();
       if (!data || !data.ok) return;
@@ -499,7 +526,7 @@
       // 网络抖动、5G 切换或冷启动超时都会走到这里，由下方统一重试。
       failure = error;
     } finally {
-      window.clearTimeout(timeout);
+      if (timer !== null) window.clearTimeout(timer);
       state.configInFlight = false;
       state.configLoaded = true;
       if (!healthy) {
@@ -1089,7 +1116,8 @@
 
     state.isGenerating = true;
     updateButtons();
-    await state.configPromise;
+    // 本地生成不依赖后端能力，避免能力检测挂起时卡片功能一起卡死。
+    if (!state.localCardOnly) await state.configPromise;
     const mode = state.startedAt ? 'recording' : 'manual';
     const recordedAt =
       state.recordedAt ||
