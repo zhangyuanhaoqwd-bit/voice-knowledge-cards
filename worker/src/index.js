@@ -11,10 +11,12 @@
  */
 
 import packages from '../../lib/card-package.cjs';
+import ai from '../../lib/ai.js';
 const { validateCards, validateDocuments, buildPackage, buildDocumentPackage, isValidFormat, normalizeFormat } = packages;
 const MAX_TRANSCRIPT_CHARS = 30000;
 const MAX_POINTS = 6;
 const RATE_LIMIT = 6;
+const CARD_RATE_LIMIT = 30;
 const RATE_WINDOW_SECONDS = 15 * 60;
 const DEFAULT_ORIGIN = 'https://zhangyuanhaoqwd-bit.github.io';
 const EMAIL_PATTERN =
@@ -448,6 +450,20 @@ function memoryRateLimited(ip) {
   return bucket.count > RATE_LIMIT;
 }
 
+const cardBuckets = new Map();
+function isCardRateLimited(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const now = Date.now();
+  const bucket = cardBuckets.get(ip);
+  if (!bucket || bucket.resetAt <= now) {
+    if (cardBuckets.size > 5000) cardBuckets.clear();
+    cardBuckets.set(ip, { count: 1, resetAt: now + 60 * 60 * 1000 });
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > CARD_RATE_LIMIT;
+}
+
 async function isRateLimited(request) {
   const ip = request.headers.get('CF-Connecting-IP');
   // Isolate-local fallback so a cache miss or eviction cannot disable limits.
@@ -550,6 +566,41 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       return json({ ok: true, service: 'voice-card-mail-worker' }, 200, env);
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/card') {
+      if (isCardRateLimited(request)) {
+        return fail(env, 429, 'RATE_LIMITED', '卡片生成太频繁，请稍后再试。');
+      }
+      const status = ai.getAiStatus(env);
+      if (!status.configured) {
+        return fail(env, 503, 'AI_NOT_CONFIGURED', '大模型提炼尚未配置，请使用本地抽取。');
+      }
+      let body = null;
+      try {
+        const text = await request.text();
+        if (text.length > 40000) return fail(env, 413, 'TOO_LARGE', '转写内容过长。');
+        body = JSON.parse(text);
+      } catch {
+        return fail(env, 400, 'INVALID_JSON', '请求格式不正确。');
+      }
+      const transcript = typeof body.transcript === 'string' ? body.transcript : '';
+      if (transcript.trim().length < 8) {
+        return fail(env, 422, 'INVALID_TRANSCRIPT', '转写内容太短，无法提炼。');
+      }
+      const card = await ai.summarizeWithAi({
+        transcript,
+        recordedAt: body.recordedAt,
+        timeZone: body.timeZone,
+        durationSeconds: Number(body.durationSeconds) || 0,
+        mode: body.mode === 'manual' ? 'manual' : 'recording',
+        config: ai.readAiConfig(env),
+        timeoutMs: 25000,
+      });
+      if (!card) {
+        return fail(env, 502, 'AI_UNAVAILABLE', '大模型提炼暂时不可用，请使用本地抽取。');
+      }
+      return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, card }, 200, env);
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/config') {
       const configured = mailConfigured(env);
       return json(
@@ -558,9 +609,10 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           appName: '录音转知识卡片工具',
           mailConfigured: configured,
           mailProvider: configured ? mailProvider(env) : null,
-          aiConfigured: false,
-          aiModel: null,
-          localCardOnly: true,
+          aiConfigured: ai.getAiStatus(env).configured,
+          aiModel: ai.getAiStatus(env).model,
+          aiSkill: ai.getAiStatus(env).skill,
+          localCardOnly: !ai.getAiStatus(env).configured,
           maxRecordingSeconds: 3600,
           segmentSeconds: 900,
           maxStoredRecords: 20,

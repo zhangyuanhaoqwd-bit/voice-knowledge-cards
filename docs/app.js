@@ -1169,6 +1169,13 @@
     return window.VoiceCardLocal ? window.VoiceCardLocal.buildMarkdown(card) : '';
   }
 
+  function buildCardMarkdown(card) {
+    if (window.VoiceCardLocal && window.VoiceCardLocal.buildMarkdown) {
+      return window.VoiceCardLocal.buildMarkdown(card);
+    }
+    return `# ${card.title}\n\n${(card.summaryPoints || []).map(point => `- ${point}`).join('\n')}\n`;
+  }
+
   function saveGeneratedCard() {
     if (!state.cardStore || !state.card) return;
     const record = {
@@ -1492,15 +1499,18 @@
           (data && data.error && data.error.message) || '卡片生成服务暂时不可用，请稍后重试。',
         );
       }
-      if (!data.card || !data.markdown) {
+      if (!data.card) {
         throw new ApiError('卡片生成结果不完整，请稍后重试。');
       }
+      const markdown = data.markdown || buildCardMarkdown(data.card);
 
-      commitGeneratedCard(data.card, data.markdown, {
+      commitGeneratedCard(data.card, markdown, {
         format: selectedCardFormat(),
         notice: data.notice
           ? `${data.notice} 卡片已生成，原始转录已完整保留。`
-          : '',
+          : data.engine === 'ai'
+            ? `已按 ${data.skill || 'knowledge-card'} 规范用大模型提炼，原始转录已完整保留。`
+            : '',
         automatic,
       });
     } catch (error) {

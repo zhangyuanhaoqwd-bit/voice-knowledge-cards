@@ -58,8 +58,15 @@ test('generateCard calls an OpenAI-compatible endpoint and keeps the original tr
         choices: [
           {
             message: {
-              content:
-                '```json\n{"title":"版本发布与登录修复","summaryPoints":["先修复登录问题","修复后再发灰度版本","小王明天下午完成修复"],"tags":["版本发布","登录","灰度"]}\n```',
+              content: JSON.stringify({
+                title: '版本发布与登录修复',
+                points: [
+                  { text: '先修复登录问题，再发布灰度版本', evidence: '我们决定先修复登录问题，再发灰度版本' },
+                  { text: '小王负责明天下午完成登录修复', evidence: '小王负责明天下午完成修复' },
+                  { text: '本次评审确认了先修问题后发版的顺序', evidence: '今天评审了新版本' },
+                ],
+                tags: ['版本发布', '登录', '灰度'],
+              }),
             },
           },
         ],
@@ -83,6 +90,9 @@ test('generateCard calls an OpenAI-compatible endpoint and keeps the original tr
   assert.equal(result.card.title, '版本发布与登录修复');
   assert.equal(result.card.transcript, INPUT.transcript);
   assert.deepEqual(result.card.tags, ['版本发布', '登录', '灰度']);
+  assert.equal(result.card.skill, 'knowledge-card@1');
+  assert.equal(result.card.quotes.length, result.card.summaryPoints.length);
+  assert.deepEqual(JSON.parse(captured.options.body).response_format, { type: 'json_object' });
   assert.equal(captured.url, 'https://api.example.test/v1/chat/completions');
   assert.equal(captured.options.method, 'POST');
   assert.equal(captured.options.headers.Authorization, 'Bearer test-key');
@@ -120,7 +130,7 @@ test('generateCard falls back locally when AI returns too few points', async () 
       new Response(
         JSON.stringify({
           choices: [
-            { message: { content: '{"title":"Too short","summaryPoints":["only one"]}' } },
+            { message: { content: '{"title":"Too short","points":[{"text":"only one","evidence":"无"}]}' } },
           ],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },

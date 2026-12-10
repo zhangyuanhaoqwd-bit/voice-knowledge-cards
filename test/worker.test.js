@@ -282,6 +282,24 @@ test('Worker rejects an eleventh card and invalid members before connecting SMTP
   assert.equal(connects, 0);
 });
 
+test('Worker card endpoint reports missing AI configuration instead of silently degrading', async () => {
+  const { createWorker } = await import('../worker/src/index.js');
+  const worker = createWorker({ loadMailer: async () => { throw new Error('no mail'); } });
+  const response = await worker.fetch(
+    request('/api/card', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://zhangyuanhaoqwd-bit.github.io', 'CF-Connecting-IP': '9.9.9.9' },
+      body: JSON.stringify({ transcript: '我们今天评审了新版本，决定先修复登录问题。' }),
+    }),
+    smtpEnv(),
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, 'AI_NOT_CONFIGURED');
+  const config = await (await worker.fetch(request('/api/config'), smtpEnv())).json();
+  assert.equal(config.aiConfigured, false);
+  assert.equal(config.localCardOnly, true);
+});
+
 test('Worker requires JSON bodies and returns hardening headers', async () => {
   const worker = await loadWorker();
   const plain = await worker.fetch(
