@@ -326,10 +326,10 @@ function packageInstance(instance, store) {
 test('bundle splits more than five cards into multiple emails and clears after all succeed', async () => {
   const calls = [];
   const instance = app({ fetch: async (_, options) => { calls.push(JSON.parse(options.body).cards.length); return { ok: true, json: async () => ({ ok: true }) }; } });
-  const store = storeWith(12);
+  const store = storeWith(10);
   packageInstance(instance, store);
   assert.equal(await instance.sendStoredPackage(), true);
-  assert.deepEqual(calls, [5, 5, 2]);
+  assert.deepEqual(calls, [5, 5]);
   assert.equal(store.list().length, 0);
 });
 

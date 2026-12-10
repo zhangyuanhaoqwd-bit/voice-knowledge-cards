@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createStore, createSegments, KEY } = require('../public/record-store');
+const { createStore, createSegments, KEYS } = require('../public/record-store');
+const KEY = KEYS.docs;
 function memory() { const map = new Map(); return { getItem: key => map.get(key) || null, setItem: (key, val) => map.set(key, val) }; }
 const record = id => ({ id, transcript: `原文 ${id}`, name: id, card: null });
 const start = Date.UTC(2026, 11, 9);
@@ -41,12 +42,12 @@ test('character guard splits without losing finalized text', () => {
   clock.append('字'.repeat(60001), start + 10000); clock.finish(start + 20000);
   assert.deepEqual(output.map(r => r.transcript.length), [30000, 30000, 1]);
 });
-test('storage keeps twenty records, updates in place and rejects the 21st without changing data', () => {
+test('document storage keeps ten records, updates in place and rejects the 11th without changing data', () => {
   const storage = memory(), store = createStore(storage); store.load();
-  for (let i = 1; i <= 20; i++) assert.equal(store.put(record(String(i))), true);
-  const before = storage.getItem(KEY); assert.equal(store.put(record('21')), false); assert.equal(storage.getItem(KEY), before);
+  for (let i = 1; i <= 10; i++) assert.equal(store.put(record(String(i))), true);
+  const before = storage.getItem(KEY); assert.equal(store.put(record('11')), false); assert.equal(storage.getItem(KEY), before);
   store.put({ ...record('3'), transcript: '修订', card: { title: '修订卡片' } });
-  const reopened = createStore(storage); reopened.load(); assert.equal(reopened.list().length, 20); assert.equal(reopened.list()[2].transcript, '修订');
+  const reopened = createStore(storage); reopened.load(); assert.equal(reopened.list().length, 10); assert.equal(reopened.list()[2].transcript, '修订');
   reopened.clear(); assert.equal(createStore(storage).load().length, 0);
 });
 test('failed writes retain original records and a second tab cannot overwrite a changed revision', () => {
