@@ -36,11 +36,13 @@ function originMatches(request, env) {
   return !origin || origin === allowedOrigin(env);
 }
 
-function corsHeaders(env) {
+function corsHeaders(env, request) {
+  const requested = request ? request.headers.get('Access-Control-Request-Headers') : null;
   return {
     'Access-Control-Allow-Origin': allowedOrigin(env),
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept',
+    // Safari 在 cache 模式请求下会带上 cache-control / pragma，预检必须放行。
+    'Access-Control-Allow-Headers': requested || 'Content-Type, Accept, Cache-Control, Pragma',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -536,7 +538,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       }
       return new Response(null, {
         status: 204,
-        headers: { ...corsHeaders(env), ...SECURITY_HEADERS, 'Cache-Control': 'no-store' },
+        headers: { ...corsHeaders(env, request), ...SECURITY_HEADERS, 'Cache-Control': 'no-store' },
       });
     }
 

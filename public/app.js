@@ -10,6 +10,7 @@
   const CONFIG_TIMEOUT_MS = 12000;
   const CONFIG_RETRY_DELAYS = [2000, 6000, 15000, 30000];
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
+  const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
   const EMAIL_PATTERN =
     /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
 
@@ -178,6 +179,7 @@
       'mail-client-link',
       'copy-mail',
       'mail-config-note',
+      'mail-retry',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -407,6 +409,7 @@
         '当前未连接可用后端：卡片在浏览器本地生成。邮件仅能准备草稿，请自行下载 Markdown，在邮件应用或网页邮箱中附加后发送。';
       el.mailConfigNote.hidden = false;
     }
+    if (el.mailRetry) el.mailRetry.hidden = false;
     updateButtons();
   }
 
@@ -414,6 +417,7 @@
     if (!state.staticMode) return;
     state.staticMode = false;
     if (el.mailConfigNote) el.mailConfigNote.hidden = true;
+    if (el.mailRetry) el.mailRetry.hidden = true;
     updateButtons();
   }
 
@@ -438,6 +442,22 @@
     loadConfig();
   }
 
+  function describeConfigFailure(error) {
+    if (!error) return '服务返回异常';
+    if (error.name === 'AbortError') return '请求超时';
+    return String(error.message || error.name || '未知错误').slice(0, 80);
+  }
+
+  async function probeReachability() {
+    try {
+      // no-cors 不受 CORS 限制：能完成说明网络可达，失败则是网络层问题。
+      await fetch(apiUrl('/api/health'), { mode: 'no-cors' });
+      return '网络可达';
+    } catch {
+      return '网络不可达';
+    }
+  }
+
   async function loadConfig() {
     if (state.configInFlight) return;
     // GitHub Pages cannot serve API routes, including under project URLs.
@@ -450,10 +470,10 @@
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
     let healthy = false;
+    let failure = null;
     try {
       const response = await fetch(apiUrl('/api/config'), {
         headers: { Accept: 'application/json' },
-        cache: 'no-store',
         signal: controller.signal,
       });
       if (!response.ok) return;
@@ -475,14 +495,23 @@
         el.mailConfigNote.hidden = state.mailConfigured;
       }
       updateButtons();
-    } catch {
+    } catch (error) {
       // 网络抖动、5G 切换或冷启动超时都会走到这里，由下方统一重试。
+      failure = error;
     } finally {
       window.clearTimeout(timeout);
       state.configInFlight = false;
       state.configLoaded = true;
       if (!healthy) {
-        activateStaticMode();
+        if (DEBUG) {
+          const reason = describeConfigFailure(failure);
+          const reach = await probeReachability();
+          activateStaticMode(
+            `连接邮件服务失败（诊断：${reason}；${reach}）。页面会自动重试，也可点击“重新检测连接”。`,
+          );
+        } else {
+          activateStaticMode();
+        }
         scheduleConfigRetry();
       }
       updateButtons();
@@ -1556,6 +1585,7 @@
     el.copyMd.addEventListener('click', copyMarkdown);
     el.downloadMd.addEventListener('click', downloadMarkdown);
     if (el.copyMail) el.copyMail.addEventListener('click', copyMailDraft);
+    if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
     el.emailForm.addEventListener('submit', handleEmailSubmit);
 
     el.email.addEventListener('input', () => {

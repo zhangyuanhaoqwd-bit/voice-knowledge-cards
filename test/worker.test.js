@@ -310,3 +310,21 @@ test('Worker rate-limits repeat sends from one client address', async () => {
   }
   assert.deepEqual(statuses, [200, 200, 200, 200, 200, 200, 429]);
 });
+
+test('Worker preflight reflects requested headers so Safari cache modes pass', async () => {
+  const worker = await loadWorker();
+  const response = await worker.fetch(
+    new Request('https://worker.example.test/api/config', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: ORIGIN,
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'cache-control,pragma,accept',
+      },
+    }),
+    env(),
+  );
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.equal(response.headers.get('access-control-allow-headers'), 'cache-control,pragma,accept');
+});
