@@ -2040,9 +2040,11 @@ body:not([data-screen="card"]) #screen-card,
 body:not([data-screen="mail"]) #screen-mail,
 body:not([data-screen="storage"]) #screen-storage { display: none; }
 
-body:not([data-screen="record"]) .hero,
+body:not([data-screen="home"]) .hero,
 body:not([data-screen="storage"]) .principles,
 body:not([data-screen="storage"]) .limits { display: none; }
+
+body[data-screen="home"] .workspace { display: none; }
 
 body[data-screen] .workspace {
   grid-template-columns: minmax(0, 1fr);
@@ -2064,7 +2066,7 @@ body[data-screen] .workspace {
   left: 0;
   z-index: 60;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: rgba(250, 248, 243, .96);
@@ -2188,8 +2190,9 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
 /* 手机端：把录音控件提到首屏，压缩非操作内容 */
 @media (max-width: 900px) {
   .hero { display: block; padding: 8px 0 4px; }
-  .hero-copy { display: none; }
-  .hero .status-card { margin-top: 0; padding: 16px 18px; }
+  .hero h1 { font-size: clamp(24px, 6.6vw, 32px); }
+  .hero-lede { font-size: 14px; }
+  .hero .status-card { margin-top: 16px; padding: 16px 18px; }
   .status-detail { font-size: 13px; }
   .panel { padding: 20px 18px; border-radius: 18px; }
   .panel-heading { margin-bottom: 18px; }
@@ -2221,4 +2224,27 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
   .mic-orb { width: 96px; height: 96px; }
   .waveform { height: 34px; }
   .record-stage { padding: 16px; }
+}
+
+/* 首页菜单：大标题 + 状态 + 直达入口 */
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.hero-actions .button { min-width: 132px; }
+
+@media (max-width: 900px) {
+  .hero-actions { margin-top: 16px; }
+  .hero-actions .button { flex: 1 1 140px; }
+  .app-tab { padding: 7px 2px 5px; }
+  .app-tab span { font-size: 10px; }
+  .app-tab svg { width: 21px; height: 21px; }
+}
+
+@media (max-width: 380px) {
+  .app-tab span { font-size: 9px; }
+  .app-tab svg { width: 19px; height: 19px; }
 }

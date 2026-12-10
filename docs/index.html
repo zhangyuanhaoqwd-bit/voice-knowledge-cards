@@ -18,13 +18,13 @@
     />
     <title>录音转知识卡片工具 · 把说出来的想法留下来</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261210-app-2" />
-    <script src="local-card.js?v=20261210-app-2" defer></script>
-    <script src="record-store.js?v=20261210-app-2" defer></script>
-    <script src="config.js?v=20261210-app-2" defer></script>
-    <script src="app.js?v=20261210-app-2" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261210-home-1" />
+    <script src="local-card.js?v=20261210-home-1" defer></script>
+    <script src="record-store.js?v=20261210-home-1" defer></script>
+    <script src="config.js?v=20261210-home-1" defer></script>
+    <script src="app.js?v=20261210-home-1" defer></script>
   </head>
-  <body data-screen="record">
+  <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
     <div class="page-glow page-glow-one" aria-hidden="true"></div>
 
@@ -47,7 +47,13 @@
     </header>
 
     <nav class="app-tabs" role="tablist" aria-label="功能菜单">
-      <button class="app-tab is-active" id="tab-record" type="button" role="tab" aria-selected="true" aria-controls="screen-record" data-screen="record">
+      <button class="app-tab is-active" id="tab-home" type="button" role="tab" aria-selected="true" aria-controls="screen-home" data-screen="home">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5Z" />
+        </svg>
+        <span>首页</span>
+      </button>
+      <button class="app-tab" id="tab-record" type="button" role="tab" aria-selected="false" aria-controls="screen-record" data-screen="record" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <rect x="9" y="3" width="6" height="11" rx="3" />
           <path d="M6 11a6 6 0 0 0 12 0M12 17v3M9 20h6" />
@@ -80,7 +86,7 @@
     </nav>
 
     <main id="main">
-      <section class="hero" data-screen="record" aria-labelledby="page-title">
+      <section class="hero screen-home" id="screen-home" data-screen="home" role="tabpanel" aria-labelledby="page-title">
         <div class="hero-copy">
           <p class="eyebrow"><span>Tips:</span> 把灵感留下来</p>
           <h1 id="page-title">
@@ -96,6 +102,10 @@
             <li>标准 Markdown</li>
             <li>音频不留存</li>
           </ul>
+          <div class="hero-actions">
+            <button class="button button-primary" id="home-go-record" type="button">开始录音</button>
+            <button class="button button-quiet" id="home-go-card" type="button">查看知识卡片</button>
+          </div>
         </div>
 
         <aside class="status-card" id="status-card" data-state="idle" aria-label="当前任务状态">

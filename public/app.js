@@ -14,7 +14,7 @@
   const OPTIMISTIC_MAIL = window.VOICE_CARD_MAIL_AVAILABLE === true && Boolean(API_BASE);
   const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
 
-  const SCREENS = ['record', 'card', 'mail', 'storage'];
+  const SCREENS = ['home', 'record', 'card', 'mail', 'storage'];
 
   function setScreen(name, options = {}) {
     if (!SCREENS.includes(name)) return;
@@ -190,7 +190,7 @@
     mailDraft: null,
     toastTimer: null,
     requestController: null,
-    screen: 'record',
+    screen: 'home',
     configLoaded: false,
     configPromise: null,
     configInFlight: false,
@@ -247,7 +247,7 @@
       'mail-client-link',
       'copy-mail',
       'mail-config-note',
-      'mail-retry',
+      'mail-retry', 'home-go-record', 'home-go-card',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
@@ -1166,7 +1166,7 @@
     if (el.cardResult) el.cardResult.classList.remove('is-stale');
     if (state.canRecord) hideBrowserNote();
     renderCard();
-    if (state.screen === 'record') setScreen('card');
+    if (state.screen === 'home' || state.screen === 'record') setScreen('card');
     setPhase(
       'ready',
       notice ||
@@ -1697,6 +1697,8 @@
     el.downloadMd.addEventListener('click', downloadMarkdown);
     if (el.copyMail) el.copyMail.addEventListener('click', copyMailDraft);
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
+    if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
+    if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
     el.emailForm.addEventListener('submit', handleEmailSubmit);
 
     el.email.addEventListener('input', () => {
