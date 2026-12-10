@@ -8,7 +8,7 @@
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
   const MAIL_TIMEOUT_MS = 25000;
-  const CONFIG_TIMEOUT_MS = 8000;
+  const CONFIG_TIMEOUT_MS = 20000;
   const CONFIG_RETRY_DELAYS = [2000, 6000, 15000, 30000];
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const OPTIMISTIC_MAIL = window.VOICE_CARD_MAIL_AVAILABLE === true && Boolean(API_BASE);
