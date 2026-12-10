@@ -7,7 +7,8 @@
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
-  const CONFIG_TIMEOUT_MS = 8000;
+  const CONFIG_TIMEOUT_MS = 12000;
+  const CONFIG_RETRY_DELAYS = [2000, 6000, 15000, 30000];
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const EMAIL_PATTERN =
     /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
@@ -123,6 +124,9 @@
     requestController: null,
     configLoaded: false,
     configPromise: null,
+    configInFlight: false,
+    configRetryIndex: 0,
+    configRetryTimer: null,
   };
 
   const el = {};
@@ -394,7 +398,6 @@
   }
 
   function activateStaticMode(message) {
-    if (state.staticMode) return;
     state.staticMode = true;
     state.mailConfigured = false;
     state.aiConfigured = false;
@@ -407,36 +410,63 @@
     updateButtons();
   }
 
+  function deactivateStaticMode() {
+    if (!state.staticMode) return;
+    state.staticMode = false;
+    if (el.mailConfigNote) el.mailConfigNote.hidden = true;
+    updateButtons();
+  }
+
+  function scheduleConfigRetry() {
+    if (state.configRetryTimer !== null) return;
+    const index = Math.min(state.configRetryIndex, CONFIG_RETRY_DELAYS.length - 1);
+    state.configRetryIndex += 1;
+    state.configRetryTimer = window.setTimeout(() => {
+      state.configRetryTimer = null;
+      if (!state.staticMode || state.mailConfigured) return undefined;
+      return loadConfig();
+    }, CONFIG_RETRY_DELAYS[index]);
+  }
+
+  function retryConfigSoon() {
+    if (!state.staticMode || state.mailConfigured) return;
+    state.configRetryIndex = 0;
+    if (state.configRetryTimer !== null) {
+      window.clearTimeout(state.configRetryTimer);
+      state.configRetryTimer = null;
+    }
+    loadConfig();
+  }
+
   async function loadConfig() {
+    if (state.configInFlight) return;
     // GitHub Pages cannot serve API routes, including under project URLs.
     if (!API_BASE && window.location.hostname.endsWith('.github.io')) {
       state.configLoaded = true;
       activateStaticMode();
       return;
     }
+    state.configInFlight = true;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
+    let healthy = false;
     try {
       const response = await fetch(apiUrl('/api/config'), {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
         signal: controller.signal,
       });
-      if (!response.ok) {
-        activateStaticMode();
-        return;
-      }
+      if (!response.ok) return;
       const data = await response.json();
-      if (!data || !data.ok) {
-        activateStaticMode();
-        return;
-      }
+      if (!data || !data.ok) return;
+      healthy = true;
       state.configLoaded = true;
       state.mailConfigured = Boolean(data.mailConfigured);
       state.packageSupported = data.cardPackageVersion === 1;
       state.aiConfigured = Boolean(data.aiConfigured);
       state.localCardOnly = Boolean(data.localCardOnly) || state.localCardOnly;
-      state.staticMode = false;
+      state.configRetryIndex = 0;
+      deactivateStaticMode();
       if (el.mailConfigNote) {
         if (!state.mailConfigured) {
           el.mailConfigNote.textContent =
@@ -446,10 +476,15 @@
       }
       updateButtons();
     } catch {
-      activateStaticMode();
+      // 网络抖动、5G 切换或冷启动超时都会走到这里，由下方统一重试。
     } finally {
       window.clearTimeout(timeout);
+      state.configInFlight = false;
       state.configLoaded = true;
+      if (!healthy) {
+        activateStaticMode();
+        scheduleConfigRetry();
+      }
       updateButtons();
     }
   }
@@ -1891,6 +1926,10 @@
     setPhase('idle');
     updateButtons();
     state.configPromise = loadConfig();
+    window.addEventListener('online', retryConfigSoon);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') retryConfigSoon();
+    });
   }
 
   if (document.readyState === 'loading') {

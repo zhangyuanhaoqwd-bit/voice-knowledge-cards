@@ -224,3 +224,52 @@ test('real application timer records one hour as four stored numbered cards and 
   records.forEach((record, i) => { assert.match(record.name, new RegExp(` - 0${i + 1}$`)); assert.equal(record.durationSeconds, 900); assert.equal(record.transcript, `第${i + 1}段内容。`); });
   assert.equal(instance.state.card.transcript, '第4段内容。'); assert.equal(instance.state.pendingRecord, null);
 });
+
+test('a failed capability check retries automatically and recovers mail sending', async () => {
+  let attempt = 0;
+  const instance = app({
+    fetch: async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Error('network down');
+      return {
+        ok: true,
+        async json() {
+          return {
+            ok: true, mailConfigured: true, cardPackageVersion: 1,
+            aiConfigured: false, localCardOnly: true,
+          };
+        },
+      };
+    },
+  });
+
+  await instance.loadConfig();
+  assert.equal(instance.state.staticMode, true);
+  assert.equal(instance.state.mailConfigured, false);
+  assert.equal(instance.el.mailConfigNote.hidden, false);
+  assert.notEqual(instance.state.configRetryTimer, null, '失败后应安排自动重试');
+
+  const retry = instance.timers.get(instance.state.configRetryTimer);
+  await retry();
+
+  assert.equal(attempt, 2);
+  assert.equal(instance.state.staticMode, false);
+  assert.equal(instance.state.mailConfigured, true);
+  assert.equal(instance.state.packageSupported, true);
+  assert.equal(instance.el.mailConfigNote.hidden, true);
+  assert.equal(instance.state.configRetryTimer, null);
+});
+
+test('a healthy capability check never schedules a retry', async () => {
+  const instance = app({
+    fetch: async () => ({
+      ok: true,
+      async json() {
+        return { ok: true, mailConfigured: true, cardPackageVersion: 1 };
+      },
+    }),
+  });
+  await instance.loadConfig();
+  assert.equal(instance.state.staticMode, false);
+  assert.equal(instance.state.configRetryTimer, null);
+});
