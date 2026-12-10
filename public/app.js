@@ -1485,20 +1485,28 @@
     const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
     try {
-      const response = await fetch(apiUrl('/api/card'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
+      const requestBody = JSON.stringify({
           transcript,
           recordedAt,
           timeZone: getTimeZone(),
           durationSeconds: state.durationSeconds,
           mode,
           format: selectedCardFormat(),
-        }),
-        signal: controller.signal,
-      });
-      const data = await readJson(response);
+        });
+      let response;
+      let data;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        response = await fetch(apiUrl('/api/card'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: requestBody,
+          signal: controller.signal,
+        });
+        data = await readJson(response);
+        const retryable = !response.ok && response.status >= 500;
+        if (!retryable || attempt === 1) break;
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+      }
       if (!response.ok || !data || !data.ok) {
         throw new ApiError(
           (data && data.error && data.error.message) || '卡片生成服务暂时不可用，请稍后重试。',
@@ -1579,7 +1587,7 @@
     if (el.cardResult) el.cardResult.hidden = false;
     if (el.cardTitle) el.cardTitle.textContent = card.title || '未命名知识卡片';
     if (el.cardEngine) {
-      el.cardEngine.textContent = card.engine === 'ai' ? 'AI 整理' : '本地抽取整理';
+      el.cardEngine.textContent = card.engine === 'ai' ? (card.partial ? 'AI 整理（简化）' : 'AI 整理') : '本地抽取整理';
       el.cardEngine.title =
         card.engine === 'ai'
           ? '由站点配置的 AI 模型整理'

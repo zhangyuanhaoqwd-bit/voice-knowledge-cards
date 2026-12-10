@@ -597,7 +597,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           durationSeconds: Number(body.durationSeconds) || 0,
           mode: body.mode === 'manual' ? 'manual' : 'recording',
           env,
-          timeoutMs: 25000,
+          timeoutMs: 40000,
         });
       } catch (error) {
         result = { engine: 'error', message: String((error && error.message) || error) };
