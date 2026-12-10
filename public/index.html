@@ -18,12 +18,12 @@
     />
     <title>录音转知识卡片工具 · 把说出来的想法留下来</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261210-mailfmt-1" />
-    <script src="local-card.js?v=20261210-mailfmt-1" defer></script>
-    <script src="card-formats.js?v=20261210-mailfmt-1" defer></script>
-    <script src="record-store.js?v=20261210-mailfmt-1" defer></script>
-    <script src="config.js?v=20261210-mailfmt-1" defer></script>
-    <script src="app.js?v=20261210-mailfmt-1" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261210-split-1" />
+    <script src="local-card.js?v=20261210-split-1" defer></script>
+    <script src="card-formats.js?v=20261210-split-1" defer></script>
+    <script src="record-store.js?v=20261210-split-1" defer></script>
+    <script src="config.js?v=20261210-split-1" defer></script>
+    <script src="app.js?v=20261210-split-1" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -81,7 +81,7 @@
           <path d="M4 7.5c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z" />
           <path d="M4 7.5v9c0 1.7 3.6 3 8 3s8-1.3 8-3v-9M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
         </svg>
-        <span>存储</span>
+        <span>文档</span>
         <em class="app-tab-badge" id="tab-storage-badge">0/5</em>
       </button>
     </nav>
@@ -209,6 +209,15 @@
             <p class="field-help" id="transcript-help">
               转录内容可以直接修改；修改后点击“重新整理”即可更新卡片。
             </p>
+            <div class="generate-format">
+              <label class="input-label" for="card-format">卡片格式</label>
+              <select id="card-format" class="export-select">
+                <option value="markdown">Markdown 文档</option>
+                <option value="anki">Anki 卡片（TSV）</option>
+                <option value="zettel">Zettelkasten 笔记</option>
+              </select>
+              <p class="field-help">格式在生成卡片时确定，生成后不可更改。</p>
+            </div>
             <div class="transcript-tools">
               <button class="text-button" id="clear-btn" type="button" disabled>清空文字</button>
               <button class="button button-quiet" id="generate-btn" type="button" disabled>
@@ -273,13 +282,7 @@
               </details>
 
               <div class="export-block">
-                <label class="input-label" for="export-format">导出为</label>
-                <select id="export-format" class="export-select">
-                  <option value="markdown">Markdown 文档</option>
-                  <option value="anki">Anki 卡片（TSV）</option>
-                  <option value="zettel">Zettelkasten 笔记</option>
-                </select>
-                <p class="field-help" id="export-hint">标准 Markdown，带 YAML front matter，可直接归档到笔记库。</p>
+                <p class="field-help" id="export-hint">本卡格式：Markdown（生成时确定）。</p>
                 <div class="card-actions">
                   <button class="button button-small" id="copy-md" type="button">
                     <svg viewBox="0 0 18 18" aria-hidden="true">
@@ -299,10 +302,19 @@
               </div>
 
               <details class="markdown-details">
-                <summary>预览 Markdown 文档</summary>
+                <summary>预览卡片内容</summary>
                 <pre id="md-code"></pre>
               </details>
             </article>
+
+            <section class="card-library">
+              <div class="library-head">
+                <h4>我的卡片 <span id="card-count">0 / 10</span></h4>
+              </div>
+              <p class="field-help">生成后自动保存在本机，最多 10 张。</p>
+              <p id="card-feedback" class="field-help" role="status" aria-live="polite"></p>
+              <ol class="library-list" id="card-list" aria-label="已保存卡片"></ol>
+            </section>
           </section>
 
           <section class="panel mail-panel screen" id="screen-mail" data-screen="mail" role="tabpanel" aria-labelledby="mail-heading">
@@ -369,34 +381,20 @@
       <section class="panel library-panel screen" id="screen-storage" data-screen="storage" role="tabpanel" aria-labelledby="library-title">
         <div class="panel-heading">
           <div class="heading-lockup"><span class="section-index">04</span><div>
-            <h2 id="library-title">我的存储空间</h2>
-            <p>每条包含转写文档与知识卡片，最多保存 20 条</p>
+            <h2 id="library-title">我的文档</h2>
+            <p>只保存转写文档，最多 10 份；知识卡片在「卡片」菜单</p>
           </div></div>
-          <span class="panel-badge" id="library-count">0 / 20</span>
+          <span class="panel-badge" id="library-count">0 / 10</span>
         </div>
-        <p class="field-help">记录保存在当前设备的浏览器里，刷新后仍可查看。清理浏览器数据会删除记录。邮件只包含知识卡片，不包含原始转写。</p>
+        <p class="field-help">转写文档保存在当前设备的浏览器里，刷新后仍可查看。清理浏览器数据会删除这些记录。</p>
         <p id="storage-feedback" class="field-help" role="status" aria-live="polite"></p>
         <div class="library-actions">
           <button class="button button-primary" id="new-document" type="button">新建文档</button>
           <button class="button button-small" id="save-document" type="button">保存转写文档</button>
-          <button class="button button-small" id="send-package" type="button" disabled>打包发送知识卡片</button>
-          <button class="text-button" id="clear-library" type="button" disabled>清空存储空间</button>
+          <button class="text-button" id="clear-library" type="button" disabled>清空文档</button>
           <button class="button button-small" id="resolve-capacity" type="button" hidden>处理已满空间，保存新内容</button>
         </div>
-        <p class="field-help">打包发送使用上方填写的接收邮箱，每封最多 5 张，全部成功后清空存储空间和当前文档。未生成卡片的记录会先在本地整理。</p>
-        <div class="export-block">
-          <label class="input-label" for="library-export-format">批量导出存储中的知识卡片</label>
-          <select id="library-export-format" class="export-select">
-            <option value="markdown">Markdown 合集</option>
-            <option value="anki">Anki 卡片（TSV）</option>
-            <option value="zettel">Zettelkasten 笔记集</option>
-          </select>
-          <p class="field-help" id="library-export-hint">把全部已保存卡片合并为一个文件：Markdown 合集便于归档，Anki 可直接导入，Zettelkasten 为多条原子笔记。</p>
-          <div class="library-actions">
-            <button class="button button-small" id="export-library" type="button" disabled>下载批量导出文件</button>
-            <button class="text-button" id="copy-library" type="button" disabled>复制导出内容</button>
-          </div>
-        </div>
+        <p class="field-help">在「邮件」菜单勾选文档即可发送；每份文档会转成一个 Markdown 附件。</p>
         <ol class="library-list" id="library-list" aria-label="已保存记录"></ol>
       </section>
 
@@ -486,8 +484,8 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     <dialog id="capacity-dialog" aria-labelledby="capacity-title">
-      <h2 id="capacity-title">已存满 20 条，要先发送吗？</h2>
-      <p>选择“是”会把这些知识卡片按每封 5 张分批发送，全部成功后清空。选择“否”会直接删除全部转写和卡片。新的内容会在腾出空间后保存。</p>
+      <h2 id="capacity-title">文档已存满 10 份，要先清空吗？</h2>
+      <p>选择“是”会先把已存文档打包发送（每封最多 5 份），成功后再清空。选择“否”会直接删除全部文档。新的内容会在腾出空间后保存。</p>
       <label for="capacity-email">接收邮箱</label>
       <input id="capacity-email" type="email" autocomplete="email" placeholder="you@example.com" />
       <p id="capacity-error" role="alert"></p>

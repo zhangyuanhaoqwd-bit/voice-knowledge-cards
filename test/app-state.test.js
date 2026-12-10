@@ -368,6 +368,6 @@ test('format choice is global and included in email requests', async () => {
   assert.equal(instance.el.libraryExportFormat.value, 'anki');
 
   assert.equal(await instance.sendStoredPackage(), true);
-  assert.equal(captured.format, 'anki');
+  assert.equal(captured.format, 'markdown');
   assert.equal(captured.cards.length, 2);
 });

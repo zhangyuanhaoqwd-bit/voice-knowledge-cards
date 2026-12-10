@@ -196,6 +196,7 @@
     toastTimer: null,
     requestController: null,
     screen: 'home',
+    cardStore: null,
     exportFormat: 'markdown',
     configLoaded: false,
     configPromise: null,
@@ -254,11 +255,12 @@
       'copy-mail',
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
-      'export-format', 'export-hint', 'copy-md-label', 'download-md-label',
-      'mail-format', 'mail-format-hint', 'library-export-format', 'library-export-hint', 'export-library', 'copy-library',
+      'export-hint', 'copy-md-label', 'download-md-label',
+      'mail-format', 'mail-format-hint',
+      'card-format', 'card-list', 'card-count', 'card-feedback',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
-      'send-package', 'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
+      'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
       'capacity-send', 'capacity-discard', 'capacity-cancel',
     ];
     for (const id of ids) {
@@ -1163,11 +1165,112 @@
     };
   }
 
+  function selectedCardFormat() {
+    const value = el.cardFormat ? el.cardFormat.value : 'markdown';
+    return ['markdown', 'anki', 'zettel'].includes(value) ? value : 'markdown';
+  }
+
+  function cardContent(card, format) {
+    if (format === 'anki' && window.VoiceCardFormats) {
+      return window.VoiceCardFormats.buildExport(card, 'anki').content;
+    }
+    if (format === 'zettel' && window.VoiceCardFormats) {
+      return window.VoiceCardFormats.buildExport(card, 'zettel').content;
+    }
+    return window.VoiceCardLocal ? window.VoiceCardLocal.buildMarkdown(card) : '';
+  }
+
+  function saveGeneratedCard() {
+    if (!state.cardStore || !state.card) return;
+    const record = {
+      id: recordId(),
+      title: state.card.title,
+      format: state.card.format || 'markdown',
+      content: state.markdown,
+      summaryPoints: state.card.summaryPoints || [],
+      tags: state.card.tags || [],
+      recordedAtLabel: state.card.recordedAtLabel || '',
+      durationSeconds: Math.min(3600, Math.max(0, Math.round(Number(state.card.durationSeconds) || 0))),
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      const saved = state.cardStore.put(record);
+      if (el.cardFeedback) {
+        el.cardFeedback.textContent = saved
+          ? '已保存到「我的卡片」。'
+          : '卡片已存满 10 张，请先删除旧卡片再保存。';
+      }
+    } catch (error) {
+      if (el.cardFeedback) el.cardFeedback.textContent = `卡片保存失败：${error.message}`;
+    }
+    renderCardLibrary();
+  }
+
+  function renderCardLibrary() {
+    if (!el.cardList || !state.cardStore) return;
+    const items = state.cardStore.list();
+    if (el.cardCount) el.cardCount.textContent = `${items.length} / ${Records.MAX_RECORDS}`;
+    el.cardList.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement('li');
+      empty.className = 'field-help';
+      empty.textContent = '还没有保存的卡片。生成卡片后会自动保存在这里。';
+      el.cardList.appendChild(empty);
+      return;
+    }
+    const labels = { markdown: 'Markdown', anki: 'Anki', zettel: 'Zettelkasten' };
+    items.forEach((record) => {
+      const item = document.createElement('li');
+      const head = document.createElement('strong');
+      head.textContent = record.title;
+      const meta = document.createElement('span');
+      meta.textContent = `${labels[record.format] || record.format} · ${record.recordedAtLabel || record.createdAt.slice(0, 10)}`;
+      const actions = document.createElement('span');
+      actions.className = 'library-item-actions';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'text-button';
+      open.textContent = '打开';
+      open.addEventListener('click', () => openStoredCard(record));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'text-button';
+      remove.textContent = '删除';
+      remove.addEventListener('click', () => {
+        try { state.cardStore.remove(record.id); renderCardLibrary(); }
+        catch (error) { if (el.cardFeedback) el.cardFeedback.textContent = `删除失败：${error.message}`; }
+      });
+      actions.append(open, remove);
+      item.append(head, meta, actions);
+      el.cardList.appendChild(item);
+    });
+  }
+
+  function openStoredCard(record) {
+    state.card = {
+      title: record.title,
+      format: record.format,
+      summaryPoints: record.summaryPoints || [],
+      tags: record.tags || [],
+      recordedAtLabel: record.recordedAtLabel || '',
+      durationSeconds: record.durationSeconds || 0,
+      transcript: '',
+      mode: 'manual',
+    };
+    state.markdown = record.content || '';
+    state.lastGeneratedTranscript = '';
+    state.isDirty = false;
+    renderCard();
+    setScreen('card');
+  }
+
   function commitGeneratedCard(card, markdown, options = {}) {
     const { notice = '', automatic = false } = options;
     if (state.documentName) card.title = numberedCardTitle(card.title, state.documentName);
+    const format = window.VoiceCardFormats && options.format ? options.format : 'markdown';
+    card.format = format;
     state.card = card;
-    state.markdown = window.VoiceCardLocal ? window.VoiceCardLocal.buildMarkdown(card) : markdown;
+    state.markdown = cardContent(card, format) || markdown;
     state.lastGeneratedTranscript = el.transcript.value.trim();
     state.lastCardMode = card.mode;
     state.isDirty = false;
@@ -1190,6 +1293,7 @@
     }
     if (automatic && !notice) showToast('知识卡片已生成。');
     if (state.store) saveCurrentDocument();
+    saveGeneratedCard();
   }
 
   async function generateCard(options = {}) {
@@ -1229,6 +1333,7 @@
       if (local) {
         state.isGenerating = false;
         commitGeneratedCard(local.card, local.markdown, {
+          format: selectedCardFormat(),
           notice:
             state.mailConfigured === true
               ? '卡片已在浏览器本地生成，转写不会上传；发送时由云端邮件服务直接投递。'
@@ -1269,6 +1374,7 @@
       }
 
       commitGeneratedCard(data.card, data.markdown, {
+        format: selectedCardFormat(),
         notice: data.notice
           ? `${data.notice} 卡片已生成，原始转录已完整保留。`
           : '',
@@ -1280,6 +1386,7 @@
         if (state.mailConfigured === true) {
           state.localCardOnly = true;
           commitGeneratedCard(local.card, local.markdown, {
+            format: selectedCardFormat(),
             notice: '卡片接口不可用，已切换为浏览器本地整理；邮件仍由云端服务直接投递。',
             automatic,
           });
@@ -1327,7 +1434,12 @@
           : 'AI 未配置或暂时不可用，已使用本地规则抽取';
     }
     if (el.cardMode) {
-      el.cardMode.textContent = card.mode === 'manual' ? '手动录入' : '录音';
+      const formatLabel = { markdown: 'Markdown', anki: 'Anki', zettel: 'Zettelkasten' }[card.format] || 'Markdown';
+      el.cardMode.textContent = `${card.mode === 'manual' ? '手动录入' : '录音'} · ${formatLabel}`;
+    }
+    if (el.exportHint) {
+      const formatLabel = { markdown: 'Markdown', anki: 'Anki 卡片', zettel: 'Zettelkasten 笔记' }[card.format] || 'Markdown';
+      el.exportHint.textContent = `本卡格式：${formatLabel}（生成时确定）。`;
     }
     if (el.cardRecordedAt) {
       el.cardRecordedAt.textContent = `${card.mode === 'manual' ? '录入时间' : '录制时间'}：${
@@ -1496,7 +1608,7 @@
       const response = await fetch(apiUrl('/api/send-email'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ to: email, cards: [mailCard(state.card)], format: state.exportFormat }),
+        body: JSON.stringify({ to: email, cards: [mailCard(state.card)], format: (state.card && state.card.format) || 'markdown' }),
         signal: controller.signal,
       });
       const data = await readJson(response);
@@ -1662,7 +1774,7 @@
   }
 
   function currentExport() {
-    const format = state.exportFormat;
+    const format = (state.card && state.card.format) || 'markdown';
     if (Formats && state.card) return Formats.buildExport(state.card, format, state.markdown);
     return {
       format: 'markdown',
@@ -1682,7 +1794,6 @@
     }[format] || { copy: '复制 Markdown', download: '下载 .md' };
     if (el.copyMdLabel) el.copyMdLabel.textContent = labels.copy;
     if (el.downloadMdLabel) el.downloadMdLabel.textContent = labels.download;
-    if (el.exportHint) el.exportHint.textContent = EXPORT_HINTS[format] || EXPORT_HINTS.markdown;
     if (el.mailFormatHint) {
       el.mailFormatHint.textContent = {
         markdown: '附件为 Markdown；多张卡片打包为 ZIP，每张一个 .md 文件。',
@@ -1917,9 +2028,12 @@
   function initLibrary() {
     if (!Records) return;
     try {
-      state.store = Records.createStore(window.localStorage);
+      state.store = Records.createStore(window.localStorage, 'docs');
       state.store.load();
+      state.cardStore = Records.createStore(window.localStorage, 'cards');
+      state.cardStore.load();
       renderLibrary();
+      renderCardLibrary();
     } catch (error) { storageError(error); }
   }
 
@@ -2007,8 +2121,7 @@
     if (!transcript) return null;
     const name = state.documentName || `${makeDocumentName()} - 01`;
     return { id: state.activeId || recordId(), name, transcript,
-      recordedAt: state.recordedAt || new Date().toISOString(), durationSeconds: Math.min(900, state.durationSeconds),
-      card: state.card && !state.isDirty ? { ...state.card, title: numberedCardTitle(state.card.title, name) } : null };
+      recordedAt: state.recordedAt || new Date().toISOString(), durationSeconds: Math.min(900, state.durationSeconds) };
   }
 
   async function saveCurrentDocument() {
@@ -2022,11 +2135,6 @@
       }
       state.activeId = record.id;
       state.documentName = record.name;
-      if (state.card && !state.isDirty) {
-        state.card.title = record.card.title;
-        state.markdown = window.VoiceCardLocal.buildMarkdown(state.card);
-        renderCard();
-      }
       el.storageFeedback.textContent = '已保存在当前浏览器，刷新后仍可查看。';
       renderLibrary();
       return true;
@@ -2142,7 +2250,7 @@
         try {
           const response = await fetch(apiUrl('/api/send-email'), { method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ to: email, cards: batch, format: state.exportFormat }), signal: controller.signal });
+            body: JSON.stringify({ to: email, cards: batch, format: 'markdown' }), signal: controller.signal });
           const data = await readJson(response);
           if (!response.ok || !data || !data.ok) throw new Error((data && data.error && data.error.message) || '发送失败，记录已保留。');
         } finally {
@@ -2182,9 +2290,6 @@
   function bindLibraryEvents() {
     if (!el.libraryList) return;
     el.saveDocument.addEventListener('click', saveCurrentDocument);
-    if (el.exportLibrary) el.exportLibrary.addEventListener('click', downloadLibraryExport);
-    if (el.copyLibrary) el.copyLibrary.addEventListener('click', copyLibraryExport);
-    if (el.libraryExportFormat) el.libraryExportFormat.addEventListener('change', () => setExportFormat(el.libraryExportFormat.value));
     el.resolveCapacity.addEventListener('click', resolvePendingRecord);
     el.newDocument.addEventListener('click', async () => {
       if (libraryBusy()) return;
@@ -2192,10 +2297,10 @@
       if (state.store.list().length >= MAX_STORED_RECORDS && !(await requestCapacity())) return;
       resetSession({ preserveEmail: true, keepSupportNotice: true }); renderLibrary(); setScreen('record'); el.transcript.focus();
     });
-    el.sendPackage.addEventListener('click', async () => {
+    if (el.sendPackage) el.sendPackage.addEventListener('click', async () => {
       if (libraryBusy()) return;
       if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
-      if (!window.confirm('将存储空间中的知识卡片打包发送（每封最多 5 张），全部成功后删除所有已保存转写、卡片和当前文档，是否继续？')) return;
+      if (!window.confirm('将已保存的知识卡片打包发送（每封最多 5 张），全部成功后清空卡片存储，是否继续？')) return;
       await sendStoredPackage();
     });
     el.clearLibrary.addEventListener('click', () => {
