@@ -2492,3 +2492,23 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
   .mail-panel #email { height: 48px; }
   .library-entry { padding: 14px; }
 }
+
+/* 卡片按格式呈现：Anki 问答、Zettelkasten 原子笔记 */
+#card-summary li { line-height: 1.75; }
+#card-summary li .row-label {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--lime-soft);
+  color: var(--green);
+  font: 600 11px/1.7 var(--font-sans);
+  font-style: normal;
+  vertical-align: 1px;
+}
+#card-summary li .row-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}

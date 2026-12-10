@@ -599,11 +599,11 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           env,
           timeoutMs: 25000,
         });
-      } catch {
-        result = null;
+      } catch (error) {
+        result = { engine: 'error', message: String((error && error.message) || error) };
       }
       if (!result || result.engine !== 'ai') {
-        return fail(env, 502, 'AI_UNAVAILABLE', '大模型提炼暂时不可用，请使用本地抽取。');
+        return json({ ok: false, error: { code: 'AI_UNAVAILABLE', message: '大模型提炼暂时不可用，请使用本地抽取。' }, debug: { engine: result && result.engine, message: result && result.message } }, 502, env);
       }
       return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, format: cardFormat, card: result.card }, 200, env);
     }

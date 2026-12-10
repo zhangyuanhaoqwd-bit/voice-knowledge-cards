@@ -1596,13 +1596,22 @@
     }
     if (el.cardSummary) {
       el.cardSummary.replaceChildren();
-      const points =
-        Array.isArray(card.summaryPoints) && card.summaryPoints.length
-          ? card.summaryPoints
-          : ['暂无摘要要点。'];
-      for (const point of points) {
+      const rows = formatRows(card);
+      for (const row of rows) {
         const li = document.createElement('li');
-        li.textContent = point;
+        if (row.label) {
+          const tag = document.createElement('em');
+          tag.className = 'row-label';
+          tag.textContent = row.label;
+          li.appendChild(tag);
+        }
+        li.appendChild(document.createTextNode(row.text));
+        if (row.note) {
+          const note = document.createElement('span');
+          note.className = 'row-note';
+          note.textContent = row.note;
+          li.appendChild(note);
+        }
         el.cardSummary.appendChild(li);
       }
     }
