@@ -132,3 +132,17 @@ test('the privacy and compatibility limitations are stated on the page', () => {
   assert.match(app, /HTTPS/);
   assert.match(html, /AI 与邮件/);
 });
+
+test('the app shell exposes four menu tabs bound to four screens', () => {
+  assert.match(html, /role="tablist"/);
+  const tabs = Array.from(html.matchAll(/<button[^>]*class="app-tab[^"]*"[^>]*>/g), (m) => m[0]);
+  assert.equal(tabs.length, 4, '应有四个菜单项');
+  const screens = ['record', 'card', 'mail', 'storage'];
+  for (const name of screens) {
+    const tab = tabs.find((tag) => tag.includes(`data-screen="${name}"`));
+    assert.ok(tab, `缺少 ${name} 菜单`);
+    assert.match(tab, new RegExp(`aria-controls="screen-${name}"`));
+    assert.match(html, new RegExp(`id="screen-${name}"[^>]*role="tabpanel"`));
+  }
+  assert.match(html, /<body data-screen="record">/);
+});

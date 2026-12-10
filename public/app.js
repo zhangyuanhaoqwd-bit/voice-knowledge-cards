@@ -13,6 +13,71 @@
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
   const OPTIMISTIC_MAIL = window.VOICE_CARD_MAIL_AVAILABLE === true && Boolean(API_BASE);
   const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
+
+  const SCREENS = ['record', 'card', 'mail', 'storage'];
+
+  function setScreen(name, options = {}) {
+    if (!SCREENS.includes(name)) return;
+    if (typeof document.querySelectorAll !== 'function' || !document.body) return;
+    document.body.dataset.screen = name;
+    state.screen = name;
+    const tabs = Array.from(document.querySelectorAll('.app-tab'));
+    for (const tab of tabs) {
+      const active = tab.dataset.screen === name;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = active ? 0 : -1;
+    }
+    if (options.focus) {
+      const current = tabs.find((tab) => tab.dataset.screen === name);
+      if (current) current.focus();
+    }
+    if (options.scroll !== false) {
+      window.scrollTo({ top: 0, behavior: options.focus ? 'auto' : 'smooth' });
+    }
+  }
+
+  function initTabs() {
+    if (typeof document.querySelectorAll !== 'function') return;
+    const tabs = Array.from(document.querySelectorAll('.app-tab'));
+    if (!tabs.length) return;
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => setScreen(tab.dataset.screen));
+      tab.addEventListener('keydown', (event) => {
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        if (step) {
+          event.preventDefault();
+          const next = tabs[(index + step + tabs.length) % tabs.length];
+          setScreen(next.dataset.screen, { focus: true });
+        } else if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          const next = event.key === 'Home' ? tabs[0] : tabs[tabs.length - 1];
+          setScreen(next.dataset.screen, { focus: true });
+        }
+      });
+    });
+    const fromHash = String(window.location.hash || '').replace('#', '');
+    const initial = SCREENS.includes(fromHash)
+      ? fromHash
+      : (document.body.dataset.screen || 'record');
+    setScreen(initial, { scroll: false });
+    document.addEventListener('hashchange', () => {
+      const next = String(window.location.hash || '').replace('#', '');
+      if (SCREENS.includes(next)) setScreen(next);
+    });
+  }
+
+  function updateTabBadges() {
+    if (typeof document.getElementById !== 'function') return;
+    const storageBadge = document.getElementById('tab-storage-badge');
+    if (storageBadge && el.libraryCount) {
+      storageBadge.textContent = el.libraryCount.textContent.replace(/\s+/g, '');
+    }
+    const mailDot = document.getElementById('tab-mail-dot');
+    if (mailDot) {
+      mailDot.hidden = !(state.configLoaded && state.mailConfigured === true && !state.staticMode);
+    }
+  }
   const EMAIL_PATTERN =
     /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
 
@@ -125,6 +190,7 @@
     mailDraft: null,
     toastTimer: null,
     requestController: null,
+    screen: 'record',
     configLoaded: false,
     configPromise: null,
     configInFlight: false,
@@ -312,6 +378,7 @@
             : '发送到邮箱';
       }
     }
+    updateTabBadges();
     updateLibraryButtons();
     for (const button of [el.copyMd, el.downloadMd]) {
       if (button) button.disabled = !state.card || busy || state.isDirty;
@@ -1099,6 +1166,7 @@
     if (el.cardResult) el.cardResult.classList.remove('is-stale');
     if (state.canRecord) hideBrowserNote();
     renderCard();
+    if (state.screen === 'record') setScreen('card');
     setPhase(
       'ready',
       notice ||
@@ -1963,7 +2031,7 @@
       if (libraryBusy()) return;
       if (el.transcript.value.trim() && !(await saveCurrentDocument())) return;
       if (state.store.list().length >= 5 && !(await requestCapacity())) return;
-      resetSession({ preserveEmail: true, keepSupportNotice: true }); renderLibrary(); el.transcript.focus();
+      resetSession({ preserveEmail: true, keepSupportNotice: true }); renderLibrary(); setScreen('record'); el.transcript.focus();
     });
     el.sendPackage.addEventListener('click', async () => {
       if (libraryBusy()) return;
@@ -1991,6 +2059,7 @@
 
   function init() {
     cacheElements();
+    initTabs();
     initLibrary();
     initWaveform();
     bindEvents();

@@ -2030,3 +2030,195 @@ input[type="email"] {
   #capacity-dialog { padding: 20px; }
 }
 @media print { .library-panel, #capacity-dialog { display: none !important; } }
+
+/* ============================================================
+   App shell：四个菜单界面（录音 / 卡片 / 邮件 / 存储）
+   ============================================================ */
+
+body:not([data-screen="record"]) #screen-record,
+body:not([data-screen="card"]) #screen-card,
+body:not([data-screen="mail"]) #screen-mail,
+body:not([data-screen="storage"]) #screen-storage { display: none; }
+
+body:not([data-screen="record"]) .hero,
+body:not([data-screen="storage"]) .principles,
+body:not([data-screen="storage"]) .limits { display: none; }
+
+body[data-screen] .workspace {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(880px, calc(100% - 48px));
+  gap: 20px;
+}
+
+.screen { animation: screen-in 240ms ease both; }
+
+@keyframes screen-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.app-tabs {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(250, 248, 243, .96);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 24px rgba(24, 55, 42, .07);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.app-tab {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  padding: 8px 4px 6px;
+  color: var(--muted, #6f7d74);
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: color 160ms ease, background 160ms ease;
+}
+
+.app-tab svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.app-tab.is-active {
+  color: var(--green, #18372a);
+  background: var(--lime-soft, #e7f0d8);
+}
+
+.app-tab:focus-visible {
+  outline: 2px solid var(--green, #18372a);
+  outline-offset: 2px;
+}
+
+.app-tab-badge {
+  position: absolute;
+  top: 2px;
+  right: 50%;
+  margin-right: -30px;
+  padding: 1px 5px;
+  color: #fff;
+  background: var(--green, #18372a);
+  border-radius: 999px;
+  font: 600 9px/1.5 var(--font-mono, monospace);
+  font-style: normal;
+}
+
+.app-tab-dot {
+  position: absolute;
+  top: 6px;
+  right: 50%;
+  width: 7px;
+  height: 7px;
+  margin-right: -24px;
+  background: #2f9e63;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(250, 248, 243, .96);
+}
+
+body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+
+@media (min-width: 901px) {
+  body { padding-bottom: 0; }
+
+  .app-tabs {
+    position: sticky;
+    top: 12px;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    display: flex;
+    justify-content: center;
+    margin: 0 auto 22px;
+    padding: 6px;
+    width: fit-content;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(252, 250, 245, .92);
+    box-shadow: 0 10px 28px rgba(24, 55, 42, .08);
+  }
+
+  .app-tab {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+
+  .app-tab svg { width: 18px; height: 18px; }
+
+  .app-tab-badge,
+  .app-tab-dot { position: static; margin: 0 0 0 2px; }
+
+  .app-tab-dot { width: 6px; height: 6px; box-shadow: none; }
+}
+
+@media (max-width: 900px) {
+  body[data-screen] .workspace { width: calc(100% - 28px); }
+  .hero { padding-bottom: 8px; }
+  .hero h1 { font-size: clamp(26px, 7vw, 34px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen { animation: none; }
+}
+
+/* 手机端：把录音控件提到首屏，压缩非操作内容 */
+@media (max-width: 900px) {
+  .hero { display: block; padding: 8px 0 4px; }
+  .hero-copy { display: none; }
+  .hero .status-card { margin-top: 0; padding: 16px 18px; }
+  .status-detail { font-size: 13px; }
+  .panel { padding: 20px 18px; border-radius: 18px; }
+  .panel-heading { margin-bottom: 18px; }
+  .site-header { padding-top: 12px; padding-bottom: 10px; }
+  .site-footer { margin-top: 26px; }
+}
+
+@media (max-width: 380px) {
+  .app-tab span { font-size: 10px; }
+  .app-tab svg { width: 20px; height: 20px; }
+  .panel { padding: 16px 14px; }
+}
+
+/* 手机端录音页：状态条精简、主按钮前置、舞台压缩 */
+@media (max-width: 900px) {
+  .status-card .flow { display: none; }
+  .status-topline { margin-bottom: 6px; }
+  .status-detail { margin: 0; }
+
+  .recorder-panel { display: flex; flex-direction: column; }
+  .recorder-panel > .panel-heading { order: 0; }
+  .recorder-panel > .record-actions { order: 1; }
+  .recorder-panel > .record-stage { order: 2; margin-top: 14px; min-height: 232px; }
+  .recorder-panel > .recording-hint { order: 3; }
+  .recorder-panel > .browser-note { order: 4; }
+  .recorder-panel > .transcript-block { order: 5; }
+
+  .record-actions { margin-top: 4px; }
+  .mic-orb { width: 96px; height: 96px; }
+  .waveform { height: 34px; }
+  .record-stage { padding: 16px; }
+}

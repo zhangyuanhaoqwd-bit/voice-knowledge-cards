@@ -18,13 +18,13 @@
     />
     <title>录音转知识卡片工具 · 把说出来的想法留下来</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css?v=20261210-mail-2" />
-    <script src="local-card.js?v=20261210-mail-2" defer></script>
-    <script src="record-store.js?v=20261210-mail-2" defer></script>
-    <script src="config.js?v=20261210-mail-2" defer></script>
-    <script src="app.js?v=20261210-mail-2" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261210-app-2" />
+    <script src="local-card.js?v=20261210-app-2" defer></script>
+    <script src="record-store.js?v=20261210-app-2" defer></script>
+    <script src="config.js?v=20261210-app-2" defer></script>
+    <script src="app.js?v=20261210-app-2" defer></script>
   </head>
-  <body>
+  <body data-screen="record">
     <a class="skip-link" href="#main">跳到主要内容</a>
     <div class="page-glow page-glow-one" aria-hidden="true"></div>
 
@@ -46,8 +46,41 @@
       </div>
     </header>
 
+    <nav class="app-tabs" role="tablist" aria-label="功能菜单">
+      <button class="app-tab is-active" id="tab-record" type="button" role="tab" aria-selected="true" aria-controls="screen-record" data-screen="record">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M6 11a6 6 0 0 0 12 0M12 17v3M9 20h6" />
+        </svg>
+        <span>录音</span>
+      </button>
+      <button class="app-tab" id="tab-card" type="button" role="tab" aria-selected="false" aria-controls="screen-card" data-screen="card" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3" />
+          <path d="M8 9h8M8 13h6M8 17h4" />
+        </svg>
+        <span>卡片</span>
+      </button>
+      <button class="app-tab" id="tab-mail" type="button" role="tab" aria-selected="false" aria-controls="screen-mail" data-screen="mail" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="3" />
+          <path d="m4 7 8 6 8-6" />
+        </svg>
+        <span>邮件</span>
+        <em class="app-tab-dot" id="tab-mail-dot" hidden></em>
+      </button>
+      <button class="app-tab" id="tab-storage" type="button" role="tab" aria-selected="false" aria-controls="screen-storage" data-screen="storage" tabindex="-1">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 7.5c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z" />
+          <path d="M4 7.5v9c0 1.7 3.6 3 8 3s8-1.3 8-3v-9M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+        </svg>
+        <span>存储</span>
+        <em class="app-tab-badge" id="tab-storage-badge">0/5</em>
+      </button>
+    </nav>
+
     <main id="main">
-      <section class="hero" aria-labelledby="page-title">
+      <section class="hero" data-screen="record" aria-labelledby="page-title">
         <div class="hero-copy">
           <p class="eyebrow"><span>Tips:</span> 把灵感留下来</p>
           <h1 id="page-title">
@@ -85,7 +118,7 @@
       </section>
 
       <div class="workspace">
-        <section class="panel recorder-panel" aria-labelledby="recorder-title">
+        <section class="panel recorder-panel screen" id="screen-record" data-screen="record" role="tabpanel" aria-labelledby="recorder-title">
           <div class="panel-heading">
             <div class="heading-lockup">
               <span class="section-index">01</span>
@@ -175,7 +208,7 @@
         </section>
 
         <div class="right-stack">
-          <section class="panel card-panel" aria-labelledby="card-heading">
+          <section class="panel card-panel screen" id="screen-card" data-screen="card" role="tabpanel" aria-labelledby="card-heading">
             <div class="panel-heading">
               <div class="heading-lockup">
                 <span class="section-index">02</span>
@@ -252,7 +285,7 @@
             </article>
           </section>
 
-          <section class="panel mail-panel" aria-labelledby="mail-heading">
+          <section class="panel mail-panel screen" id="screen-mail" data-screen="mail" role="tabpanel" aria-labelledby="mail-heading">
             <div class="panel-heading">
               <div class="heading-lockup">
                 <span class="section-index">03</span>
@@ -304,7 +337,7 @@
         </div>
       </div>
 
-      <section class="panel library-panel" aria-labelledby="library-title">
+      <section class="panel library-panel screen" id="screen-storage" data-screen="storage" role="tabpanel" aria-labelledby="library-title">
         <div class="panel-heading">
           <div class="heading-lockup"><span class="section-index">04</span><div>
             <h2 id="library-title">我的存储空间</h2>
@@ -325,7 +358,7 @@
         <ol class="library-list" id="library-list" aria-label="已保存记录"></ol>
       </section>
 
-      <section class="principles" aria-labelledby="principles-heading">
+      <section class="principles" data-screen="storage" aria-labelledby="principles-heading">
         <div class="principles-heading">
           <p class="eyebrow"><span>PRIVACY</span> 安全边界</p>
           <h2 id="principles-heading">录音的权利，始终在你手里。</h2>
@@ -364,7 +397,7 @@
         </div>
       </section>
 
-      <section class="limits" aria-labelledby="limits-heading">
+      <section class="limits" data-screen="storage" aria-labelledby="limits-heading">
         <div class="limits-copy">
           <p class="eyebrow"><span>NOTES</span> 使用说明</p>
           <h2 id="limits-heading">了解边界，才能更好地使用。</h2>
