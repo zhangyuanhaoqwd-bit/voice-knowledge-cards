@@ -7,9 +7,11 @@
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
   const API_TIMEOUT_MS = 60000;
+  const MAIL_TIMEOUT_MS = 25000;
   const CONFIG_TIMEOUT_MS = 8000;
   const CONFIG_RETRY_DELAYS = [2000, 6000, 15000, 30000];
   const API_BASE = String(window.VOICE_CARD_API_BASE || '').replace(/\/+$/, '');
+  const OPTIMISTIC_MAIL = window.VOICE_CARD_MAIL_AVAILABLE === true && Boolean(API_BASE);
   const DEBUG = /[?&]debug=1(?:&|$)/.test(String(window.location.search || ''));
   const EMAIL_PATTERN =
     /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
@@ -84,7 +86,7 @@
     sessionName: '',
     pendingRecord: null,
     capacityResolve: null,
-    packageSupported: false,
+    packageSupported: OPTIMISTIC_MAIL,
     storageBlocked: false,
     canRecord: false,
     supportIssue: '',
@@ -116,7 +118,7 @@
     isGenerating: false,
     isSending: false,
     isDirty: false,
-    mailConfigured: null,
+    mailConfigured: OPTIMISTIC_MAIL ? true : null,
     aiConfigured: null,
     staticMode: false,
     localCardOnly: Boolean(window.VOICE_CARD_LOCAL_CARD_ONLY),
@@ -400,6 +402,20 @@
   }
 
   function activateStaticMode(message) {
+    if (OPTIMISTIC_MAIL) {
+      // 已配置发信地址：检测失败也保留直发入口，真正发送失败时再降级为草稿。
+      state.staticMode = false;
+      state.mailConfigured = true;
+      if (el.mailConfigNote) {
+        el.mailConfigNote.textContent =
+          message ||
+          '邮件服务检测未完成，但已配置发信地址，可直接尝试发送；若发送失败可改用邮件草稿。';
+        el.mailConfigNote.hidden = false;
+      }
+      if (el.mailRetry) el.mailRetry.hidden = false;
+      updateButtons();
+      return;
+    }
     state.staticMode = true;
     state.mailConfigured = false;
     state.aiConfigured = false;
@@ -414,7 +430,6 @@
   }
 
   function deactivateStaticMode() {
-    if (!state.staticMode) return;
     state.staticMode = false;
     if (el.mailConfigNote) el.mailConfigNote.hidden = true;
     if (el.mailRetry) el.mailRetry.hidden = true;
@@ -1398,7 +1413,7 @@
     updateButtons();
 
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    const timeout = window.setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
 
     try {
       const response = await fetch(apiUrl('/api/send-email'), {
@@ -1438,7 +1453,7 @@
           ? '邮件发送超时，暂时无法确认是否已投递。请先检查收件箱，避免重复发送。'
           : error instanceof ApiError
             ? error.message
-            : '邮件发送失败。请确认网络与邮箱地址，稍后重试。';
+            : '邮件发送失败：无法连接邮件服务。请检查网络后重试，或复制/下载 Markdown 在自己的邮箱中发送。';
       setPhase('error', message);
       showSendResult(message, true);
       showToast(message, { error: true, duration: 5200 });
@@ -1909,7 +1924,7 @@
     state.isSending = true; updateButtons(); setPhase('sending', `正在打包发送 ${cards.length} 张知识卡片，原始转写不会发送。`);
     for (const button of [el.capacitySend, el.capacityDiscard, el.capacityCancel]) button.disabled = true;
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    const timeout = window.setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
     let accepted = false;
     try {
       const response = await fetch(apiUrl('/api/send-email'), { method: 'POST',

@@ -287,3 +287,20 @@ test('local-only mode generates cards without waiting for capability detection',
   assert.ok(instance.state.card, '能力检测挂起时仍应生成卡片');
   assert.equal(instance.el.transcript.readOnly, false);
 });
+
+test('configured mail keeps sending available when capability check fails', async () => {
+  const instance = app({
+    hostname: 'zhangyuanhaoqwd-bit.github.io',
+    window: {
+      VOICE_CARD_API_BASE: 'https://api.example.test',
+      VOICE_CARD_MAIL_AVAILABLE: true,
+    },
+    fetch: async () => { throw new Error('network down'); },
+  });
+  await instance.loadConfig();
+  assert.equal(instance.state.mailConfigured, true);
+  assert.equal(instance.state.staticMode, false);
+  assert.equal(instance.state.packageSupported, true);
+  assert.equal(instance.state.configLoaded, true);
+  assert.equal(instance.el.mailConfigNote.hidden, false);
+});
