@@ -586,9 +586,11 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       if (transcript.trim().length < 8) {
         return fail(env, 422, 'INVALID_TRANSCRIPT', '转写内容太短，无法提炼。');
       }
+      const cardFormat = ['markdown', 'anki', 'zettel'].includes(body.format) ? body.format : 'markdown';
       let result = null;
       try {
         result = await ai.generateCard({
+          format: cardFormat,
           transcript,
           recordedAt: body.recordedAt,
           timeZone: body.timeZone,
@@ -603,7 +605,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       if (!result || result.engine !== 'ai') {
         return fail(env, 502, 'AI_UNAVAILABLE', '大模型提炼暂时不可用，请使用本地抽取。');
       }
-      return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, card: result.card }, 200, env);
+      return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, format: cardFormat, card: result.card }, 200, env);
     }
 
     if (request.method === 'GET' && url.pathname === '/api/config') {

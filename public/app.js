@@ -259,7 +259,7 @@
       'mail-config-note',
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-hint', 'copy-md-label', 'download-md-label',
-      'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards',
+      'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards', 'clear-cards',
       'select-all-docs', 'card-selected', 'doc-selected', 'send-cards', 'send-docs',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
@@ -1490,6 +1490,7 @@
           timeZone: getTimeZone(),
           durationSeconds: state.durationSeconds,
           mode,
+          format: selectedCardFormat(),
         }),
         signal: controller.signal,
       });
@@ -2156,6 +2157,19 @@
     if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
     if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
     el.emailForm.addEventListener('submit', handleEmailSubmit);
+    if (el.clearCards) {
+      el.clearCards.addEventListener('click', () => {
+        if (!state.cardStore) return;
+        try {
+          state.cardStore.clear();
+          state.selectedCards.clear();
+          renderCardLibrary();
+          if (el.cardFeedback) el.cardFeedback.textContent = '已清空全部卡片。';
+        } catch (error) {
+          if (el.cardFeedback) el.cardFeedback.textContent = `清空失败：${error.message}`;
+        }
+      });
+    }
     if (el.selectAllCards && el.sendCards) {
       el.selectAllCards.addEventListener('click', () => {
         const items = state.cardStore ? state.cardStore.list() : [];
@@ -2355,7 +2369,13 @@
       });
       const download = document.createElement('button'); download.type = 'button'; download.className = 'text-button'; download.textContent = '下载转写';
       download.addEventListener('click', () => downloadText(`${record.name}\n\n${record.transcript}`, `${record.name.replace(/[\\/:*?"<>|]/g, '-')}.txt`, 'text/plain;charset=utf-8'));
-      actions.appendChild(open); actions.appendChild(download); item.appendChild(actions);
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-button'; remove.textContent = '删除';
+      remove.addEventListener('click', () => {
+        if (libraryBusy()) return;
+        try { state.store.remove(record.id); renderLibrary(); }
+        catch (error) { el.storageFeedback.textContent = `删除失败：${error.message}`; }
+      });
+      actions.appendChild(open); actions.appendChild(download); actions.appendChild(remove); item.appendChild(actions);
       el.libraryList.appendChild(item);
     });
     updateLibraryButtons();

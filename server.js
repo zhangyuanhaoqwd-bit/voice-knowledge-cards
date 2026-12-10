@@ -216,6 +216,7 @@ function createApp(options = {}) {
       const mode = body.mode === 'manual' ? 'manual' : 'recording';
 
       const result = await generateCard({
+        format: ['markdown', 'anki', 'zettel'].includes(req.body && req.body.format) ? req.body.format : 'markdown',
         transcript,
         recordedAt,
         timeZone,

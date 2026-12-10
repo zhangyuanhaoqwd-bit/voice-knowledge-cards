@@ -94,10 +94,49 @@
   }
 
   function buildAnkiTsv(card) {
+    if (Array.isArray(card && card.cards) && card.cards.length) {
+      var rows = card.cards.map(function (item) {
+        return [oneLine(item.front), oneLine(item.back), cleanTags(card).join(' ')].join('\t');
+      });
+      return ANKI_HEADER.concat(rows).join('\n') + '\n';
+    }
     return ANKI_HEADER.concat(ankiRows(card)).join('\n') + '\n';
   }
 
   function buildZettelkasten(card) {
+    if (Array.isArray(card && card.notes) && card.notes.length) {
+      var tagsByNote = cleanTags(card);
+      return card.notes
+        .map(function (note, index) {
+          var noteTitle = oneLine(note.title) || '未命名笔记';
+          var id = stamp(card).slice(0, 8) + '-' + shortHash(noteTitle + index);
+          var lines = [
+            '---',
+            'id: ' + id,
+            'title: ' + JSON.stringify(noteTitle),
+            'created: ' + recordedDate(card).toISOString(),
+            'type: permanent',
+            'source: voice-knowledge-cards',
+            'tags: ' + JSON.stringify(tagsByNote),
+            '---',
+            '',
+            '# ' + noteTitle,
+            '',
+            '## 论断',
+            '',
+            oneLine(note.claim),
+            '',
+          ];
+          if (note.evidence) lines = lines.concat(['## 依据', '', '> ' + oneLine(note.evidence), '']);
+          if (Array.isArray(note.links) && note.links.length) {
+            lines = lines.concat(['## 关联', ''].concat(note.links.map(function (link) {
+              return '- [[' + oneLine(link) + ']]';
+            })).concat(['']));
+          }
+          return lines.join('\n');
+        })
+        .join('\n---\n\n');
+    }
     var title = oneLine(card && card.title) || '未命名知识卡片';
     var points = cleanPoints(card);
     var tags = cleanTags(card);
