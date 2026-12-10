@@ -265,6 +265,109 @@
     };
   }
 
+
+  function encodeText(value) {
+    return new TextEncoder().encode(String(value));
+  }
+
+  function crc32(bytes) {
+    var crc = 0xffffffff;
+    for (var i = 0; i < bytes.length; i += 1) {
+      crc ^= bytes[i];
+      for (var b = 0; b < 8; b += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function zipFiles(files) {
+    var chunks = [];
+    var central = [];
+    var offset = 0;
+    var centralSize = 0;
+    function header(size) {
+      var bytes = new Uint8Array(size);
+      return { bytes: bytes, view: new DataView(bytes.buffer) };
+    }
+    files.forEach(function (file) {
+      var name = encodeText(file.name);
+      var data = encodeText(file.content);
+      var crc = crc32(data);
+      var local = header(30);
+      var l = local.view;
+      l.setUint32(0, 0x04034b50, true);
+      l.setUint16(4, 20, true);
+      l.setUint16(6, 0x800, true);
+      l.setUint16(12, 33, true);
+      l.setUint32(14, crc, true);
+      l.setUint32(18, data.length, true);
+      l.setUint32(22, data.length, true);
+      l.setUint16(26, name.length, true);
+      chunks.push(local.bytes, name, data);
+      var dir = header(46);
+      var d = dir.view;
+      d.setUint32(0, 0x02014b50, true);
+      d.setUint16(4, 20, true);
+      d.setUint16(6, 20, true);
+      d.setUint16(8, 0x800, true);
+      d.setUint16(14, 33, true);
+      d.setUint32(16, crc, true);
+      d.setUint32(20, data.length, true);
+      d.setUint32(24, data.length, true);
+      d.setUint16(28, name.length, true);
+      d.setUint32(42, offset, true);
+      central.push(dir.bytes, name);
+      centralSize += 46 + name.length;
+      offset += 30 + name.length + data.length;
+    });
+    var end = header(22);
+    end.view.setUint32(0, 0x06054b50, true);
+    end.view.setUint16(8, files.length, true);
+    end.view.setUint16(10, files.length, true);
+    end.view.setUint32(12, centralSize, true);
+    end.view.setUint32(16, offset, true);
+    chunks = chunks.concat(central, [end.bytes]);
+    var total = offset + centralSize + 22;
+    var result = new Uint8Array(total);
+    var cursor = 0;
+    chunks.forEach(function (chunk) {
+      result.set(chunk, cursor);
+      cursor += chunk.length;
+    });
+    return result;
+  }
+
+  global.VoiceCardFormatsZip = { zipFiles: zipFiles };
+
+
+  function noteMarkdown(note, card, index) {
+    var noteTitle = oneLine(note.title) || '未命名笔记';
+    var id = stamp(card).slice(0, 8) + '-' + shortHash(noteTitle + index);
+    var lines = [
+      '---',
+      'id: ' + id,
+      'title: ' + JSON.stringify(noteTitle),
+      'created: ' + recordedDate(card).toISOString(),
+      'type: permanent',
+      'source: voice-knowledge-cards',
+      'tags: ' + JSON.stringify(cleanTags(card)),
+      '---',
+      '',
+      '# ' + noteTitle,
+      '',
+      '## 论断',
+      '',
+      oneLine(note.claim),
+      '',
+    ];
+    if (note.evidence) lines = lines.concat(['## 依据', '', '> ' + oneLine(note.evidence), '']);
+    if (Array.isArray(note.links) && note.links.length) {
+      lines = lines.concat(['## 关联', ''].concat(note.links.map(function (link) {
+        return '- [[' + oneLine(link) + ']]';
+      })).concat(['']));
+    }
+    return lines.join('\n');
+  }
+
   function buildExport(card, format, markdown) {
     if (format === 'anki') {
       return {
@@ -276,6 +379,33 @@
       };
     }
     if (format === 'zettel') {
+      var notes = Array.isArray(card && card.notes) ? card.notes : [];
+      if (notes.length > 1) {
+        var files = notes.map(function (note, index) {
+          return {
+            name: 'zettel-' + stamp(card) + '-' + (index + 1) + '-' + slug(note.title, 24) + '.md',
+            content: noteMarkdown(note, card, index),
+          };
+        });
+        return {
+          format: 'zettel',
+          label: 'Zettelkasten 笔记',
+          content: '',
+          bytes: zipFiles(files),
+          filename: 'zettel-' + stamp(card) + '.zip',
+          mime: 'application/zip',
+          fileCount: files.length,
+        };
+      }
+      if (notes.length === 1) {
+        return {
+          format: 'zettel',
+          label: 'Zettelkasten 笔记',
+          content: noteMarkdown(notes[0], card, 0),
+          filename: 'zettel-' + stamp(card) + '-' + slug(notes[0].title, 30) + '.md',
+          mime: 'text/markdown;charset=utf-8',
+        };
+      }
       return {
         format: 'zettel',
         label: 'Zettelkasten 笔记',

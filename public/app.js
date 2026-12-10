@@ -1184,6 +1184,8 @@
       format: state.card.format || 'markdown',
       content: state.markdown,
       summaryPoints: state.card.summaryPoints || [],
+      notes: Array.isArray(state.card.notes) ? state.card.notes : undefined,
+      cards: Array.isArray(state.card.cards) ? state.card.cards : undefined,
       tags: state.card.tags || [],
       recordedAtLabel: state.card.recordedAtLabel || '',
       durationSeconds: Math.min(3600, Math.max(0, Math.round(Number(state.card.durationSeconds) || 0))),
@@ -1215,6 +1217,8 @@
       title: record.title,
       summaryPoints: record.summaryPoints || [],
       tags: record.tags || [],
+      notes: Array.isArray(record.notes) ? record.notes : undefined,
+      cards: Array.isArray(record.cards) ? record.cards : undefined,
       recordedAtLabel: record.recordedAtLabel || '',
       durationSeconds: record.durationSeconds || 0,
     };
@@ -2067,6 +2071,11 @@
   }
 
   async function copyMarkdown() {
+    const preview = currentExport();
+    if (preview.bytes) {
+      showToast('该卡片有多条笔记，请使用「下载」获取 ZIP 包。', { error: true });
+      return;
+    }
     const payload = currentExport();
     if (!payload.content || state.isDirty || state.isGenerating) return;
     const copied = await writeClipboard(payload.content);
@@ -2079,9 +2088,11 @@
 
   function downloadMarkdown() {
     const payload = currentExport();
-    if (!payload.content || !state.card || state.isDirty || state.isGenerating) return;
-    downloadBlob(payload.content, payload.filename, payload.mime);
-    showToast(payload.label + ' 文件已开始下载。');
+    if (!state.card || state.isDirty || state.isGenerating) return;
+    if (!payload.content && !payload.bytes) return;
+    downloadBlob(payload.bytes || payload.content, payload.filename, payload.mime);
+    const suffix = payload.bytes && payload.fileCount ? `（${payload.fileCount} 个文件打包）` : '';
+    showToast(payload.label + ' 文件已开始下载' + suffix + '。');
   }
 
   function storedCards() {
