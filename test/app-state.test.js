@@ -39,7 +39,7 @@ function app(options = {}) {
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
       handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
-      currentExport, selectionPayloads, toggleSelection, updateMailSelection };
+      currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -363,6 +363,19 @@ test('stored documents are packaged as Markdown regardless of the card format', 
   assert.equal(await instance.sendStoredPackage(), true);
   assert.equal(captured.format, 'markdown');
   assert.equal(captured.cards.length, 2);
+});
+
+test('card rendering handles markdown, Anki and Zettelkasten shapes', () => {
+  const instance = app();
+  assert.equal(typeof instance.formatRows, 'function');
+  const anki = instance.formatRows({ title: '甲', format: 'anki', cards: [{ front: '问题？', back: '答案' }] });
+  assert.equal(anki[0].label, '问');
+  assert.match(anki[0].note, /答案/);
+  const rows = instance.formatRows({ title: '乙', format: 'zettel', notes: [{ title: '断言式标题', claim: '论断内容', links: ['关联'] }] });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].text, '断言式标题');
+  assert.match(rows[0].note, /论断内容/);
+  assert.equal(instance.formatRows({ summaryPoints: ['要点'] })[0].text, '要点');
 });
 
 test('selection payloads group cards by their own format and add documents', () => {

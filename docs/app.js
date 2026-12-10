@@ -1557,6 +1557,21 @@
     }
   }
 
+  function formatRows(card) {
+    if (Array.isArray(card.cards) && card.cards.length) {
+      return card.cards.map(item => ({ label: '问', text: item.front, note: `答：${item.back}` }));
+    }
+    if (Array.isArray(card.notes) && card.notes.length) {
+      return card.notes.map(item => ({
+        label: '笔记',
+        text: item.title,
+        note: `${item.claim}${item.links && item.links.length ? `（关联：${item.links.join('、')}）` : ''}`,
+      }));
+    }
+    const points = Array.isArray(card.summaryPoints) && card.summaryPoints.length ? card.summaryPoints : ['暂无摘要要点。'];
+    return points.map(point => ({ label: '', text: point }));
+  }
+
   function renderCard() {
     const card = state.card;
     if (!card) return;
