@@ -283,7 +283,7 @@ function createApp(options = {}) {
       return res.json({
         ok: true,
         provider: result.provider,
-        message: `知识卡片已发送至 ${to}`,
+        message: `已发送至 ${to}`,
       });
     } catch (error) {
       if (error instanceof MailNotConfiguredError || error.code === 'MAIL_NOT_CONFIGURED') {

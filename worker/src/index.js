@@ -645,7 +645,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           {
             ok: true,
             provider: result.provider,
-            message: `知识卡片已发送至 ${to}`,
+            message: `已发送至 ${to}`,
           },
           200,
           env,
