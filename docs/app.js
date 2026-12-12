@@ -168,6 +168,7 @@
     wakeLock: null,
     mode: 'fast',
     speechSupported: true,
+    asrTicket: null,
     capture: null,
     speaking: false,
     speakers: [],
@@ -664,7 +665,8 @@
 
 
   const MEETING_SAMPLE_RATE = 16000;
-  const MEETING_CHUNK_SECONDS = 600;
+  const MEETING_CHUNK_SECONDS = 300;
+  const MEETING_TARGET_RATE = 16000;
 
   function setRecordingMode(mode) {
     state.mode = mode === 'meeting' ? 'meeting' : 'fast';
@@ -693,55 +695,85 @@
   function startMeetingCapture(stream) {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return false;
-    const context = new AudioContextClass();
+    let context;
+    try {
+      context = new AudioContextClass({ sampleRate: MEETING_TARGET_RATE });
+    } catch {
+      context = new AudioContextClass();
+    }
     const source = context.createMediaStreamSource(stream);
     const processor = context.createScriptProcessor(4096, 1, 1);
-    const chunks = [];
     const mute = context.createGain();
     mute.gain.value = 0;
+    const capture = {
+      context,
+      source,
+      processor,
+      mute,
+      sampleRate: context.sampleRate,
+      blocks: [],
+      pending: 0,
+      index: 0,
+      limit: context.sampleRate * MEETING_CHUNK_SECONDS,
+      queue: Promise.resolve(),
+      results: [],
+      failed: 0,
+    };
     processor.onaudioprocess = event => {
       if (!state.isRecording) return;
       const input = event.inputBuffer.getChannelData(0);
-      chunks.push(new Float32Array(input));
+      const block = new Int16Array(input.length);
+      for (let i = 0; i < input.length; i += 1) {
+        const value = Math.max(-1, Math.min(1, input[i]));
+        block[i] = value < 0 ? value * 0x8000 : value * 0x7fff;
+      }
+      capture.blocks.push(block);
+      capture.pending += block.length;
+      if (capture.pending >= capture.limit) flushMeetingChunk(capture);
     };
     source.connect(processor);
     processor.connect(mute);
     mute.connect(context.destination);
-    state.capture = { context, source, processor, mute, chunks, sampleRate: context.sampleRate };
+    state.capture = capture;
     return true;
+  }
+
+  function flushMeetingChunk(capture) {
+    if (!capture.blocks.length) return;
+    const total = capture.blocks.reduce((sum, block) => sum + block.length, 0);
+    const merged = new Int16Array(total);
+    let offset = 0;
+    for (const block of capture.blocks) { merged.set(block, offset); offset += block.length; }
+    capture.blocks = [];
+    capture.pending = 0;
+    const index = capture.index;
+    capture.index += 1;
+    const blob = encodeWavInt16(merged, capture.sampleRate);
+    capture.queue = capture.queue.then(async () => {
+      try {
+        const segments = await transcribeBlob(blob);
+        capture.results[index] = segments;
+      } catch (error) {
+        capture.failed += 1;
+        capture.results[index] = [];
+        throw error;
+      }
+    }).catch(() => {});
   }
 
   function stopMeetingCapture() {
     const capture = state.capture;
     state.capture = null;
     if (!capture) return null;
+    flushMeetingChunk(capture);
     try { capture.processor.disconnect(); } catch { /* 已断开 */ }
     try { capture.source.disconnect(); } catch { /* 已断开 */ }
     try { capture.mute.disconnect(); } catch { /* 已断开 */ }
     try { capture.context.close(); } catch { /* 已关闭 */ }
-    const total = capture.chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-    const merged = new Float32Array(total);
-    let offset = 0;
-    for (const chunk of capture.chunks) { merged.set(chunk, offset); offset += chunk.length; }
-    return { samples: merged, sampleRate: capture.sampleRate };
+    return capture;
   }
 
-  function downsample(samples, from, to) {
-    if (from === to) return samples;
-    const ratio = from / to;
-    const length = Math.floor(samples.length / ratio);
-    const out = new Float32Array(length);
-    for (let i = 0; i < length; i += 1) {
-      const start = Math.floor(i * ratio);
-      const end = Math.min(Math.floor((i + 1) * ratio), samples.length);
-      let sum = 0;
-      for (let j = start; j < end; j += 1) sum += samples[j];
-      out[i] = sum / Math.max(1, end - start);
-    }
-    return out;
-  }
-
-  function encodeWav(samples, sampleRate) {
+  function encodeWavInt16(samples, sampleRate) {
     const buffer = new ArrayBuffer(44 + samples.length * 2);
     const view = new DataView(buffer);
     const writeString = (offset, text) => {
@@ -760,43 +792,81 @@
     view.setUint16(34, 16, true);
     writeString(36, 'data');
     view.setUint32(40, samples.length * 2, true);
-    for (let i = 0; i < samples.length; i += 1) {
-      const value = Math.max(-1, Math.min(1, samples[i]));
-      view.setInt16(44 + i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
-    }
+    new Int16Array(buffer, 44).set(samples);
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  function meetingBlobs(capture) {
-    const samples = downsample(capture.samples, capture.sampleRate, MEETING_SAMPLE_RATE);
-    const perChunk = MEETING_SAMPLE_RATE * MEETING_CHUNK_SECONDS;
-    const blobs = [];
-    for (let offset = 0; offset < samples.length; offset += perChunk) {
-      blobs.push(encodeWav(samples.subarray(offset, Math.min(offset + perChunk, samples.length)), MEETING_SAMPLE_RATE));
+  function encodeWav(samples, sampleRate) {
+    const pcm = new Int16Array(samples.length);
+    for (let i = 0; i < samples.length; i += 1) {
+      const value = Math.max(-1, Math.min(1, samples[i]));
+      pcm[i] = value < 0 ? value * 0x8000 : value * 0x7fff;
     }
-    return blobs.length ? blobs : [encodeWav(samples, MEETING_SAMPLE_RATE)];
+    return encodeWavInt16(pcm, sampleRate);
   }
 
-  async function submitMeetingChunk(blob) {
-    const response = await fetch(apiUrl('/api/asr'), {
+  async function asrTicket() {
+    const cached = state.asrTicket;
+    if (cached && cached.expiresAt && cached.expiresAt * 1000 - Date.now() > 60000) return cached;
+    const response = await fetch(apiUrl('/api/asr-token'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'audio/wav',
-        Accept: 'application/json',
-        'X-Speaker-Count': String(Math.max(2, Math.min(6, state.speakers.length))),
-      },
-      body: blob,
+      headers: { Accept: 'application/json' },
     });
     const data = await readJson(response);
-    if (!response.ok || !data || !data.ok || !data.taskId) {
-      throw new ApiError((data && data.error && data.error.message) || '语音识别提交失败。', data && data.error ? data.error.code : null);
+    if (!response.ok || !data || !data.ok || !data.token) {
+      throw new ApiError(
+        (data && data.error && data.error.message) || '暂时无法获取识别凭证。',
+        data && data.error ? data.error.code : null,
+      );
     }
-    return data.taskId;
+    state.asrTicket = { token: data.token, host: data.host, expiresAt: data.expiresAt };
+    return state.asrTicket;
+  }
+
+  async function blobToBase64(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(binary);
+  }
+
+  async function transcribeBlob(blob) {
+    const ticket = await asrTicket();
+    const speakerHint = Math.max(2, Math.min(6, state.speakers.length));
+    const body = JSON.stringify({
+      model: 'paraformer-v2',
+      input: { file_urls: [`data:audio/wav;base64,${await blobToBase64(blob)}`] },
+      parameters: {
+        channel_id: [0],
+        diarization_enabled: true,
+        speaker_count: speakerHint,
+        disfluency_removal_enabled: true,
+        language_hints: ['zh', 'en'],
+      },
+    });
+    const submitted = await fetch(`https://${ticket.host}/api/v1/services/audio/asr/transcription`, {
+      method: 'POST',
+      headers: {
+        Authorization: `bearer ${ticket.token}`,
+        'Content-Type': 'application/json',
+        'X-DashScope-Async': 'enable',
+      },
+      body,
+    });
+    const result = await readJson(submitted);
+    const taskId = result && result.output && result.output.task_id;
+    if (!submitted.ok || !taskId) {
+      throw new ApiError((result && result.message) || '语音识别提交失败。', 'ASR_SUBMIT_FAILED');
+    }
+    return waitMeetingTask(taskId);
   }
 
   async function waitMeetingTask(taskId) {
     for (let attempt = 0; attempt < 100; attempt += 1) {
-      await new Promise(resolve => window.setTimeout(resolve, attempt < 5 ? 1200 : 3000));
+      await new Promise(resolve => window.setTimeout(resolve, attempt < 5 ? 1500 : 3000));
       const response = await fetch(apiUrl(`/api/asr-status?task=${encodeURIComponent(taskId)}`), {
         headers: { Accept: 'application/json' },
       });
@@ -806,22 +876,6 @@
       throw new ApiError((data && data.error && data.error.message) || '语音识别失败。', data && data.error ? data.error.code : null);
     }
     throw new ApiError('语音识别超时，请改用快速模式。', 'ASR_TIMEOUT');
-  }
-
-  async function transcribeMeeting(capture) {
-    const blobs = meetingBlobs(capture);
-    const segments = [];
-    let offsetMs = 0;
-    for (const blob of blobs) {
-      const taskId = await submitMeetingChunk(blob);
-      const part = await waitMeetingTask(taskId);
-      const durationMs = part.length ? part[part.length - 1].end : 0;
-      for (const item of part) {
-        segments.push({ ...item, start: item.start + offsetMs, end: item.end + offsetMs });
-      }
-      offsetMs += durationMs + 200;
-    }
-    return segments;
   }
 
   function applyMeetingTranscript(segments) {
@@ -1584,8 +1638,17 @@
     setPhase('transcribing', '录音已结束，正在上传识别，请稍候…');
     if (el.transcript) el.transcript.placeholder = '正在识别…';
     try {
-      const segments = await transcribeMeeting(capture);
-      const applied = applyMeetingTranscript(segments);
+      await capture.queue;
+      const merged = [];
+      capture.results.forEach((part, index) => {
+        if (!Array.isArray(part)) return;
+        const offset = index * MEETING_CHUNK_SECONDS * 1000;
+        for (const item of part) merged.push({ ...item, start: item.start + offset, end: item.end + offset });
+      });
+      if (capture.failed > 0 && !merged.length) {
+        throw new ApiError('语音识别失败，请改用快速模式重试。', 'ASR_FAILED');
+      }
+      const applied = applyMeetingTranscript(merged);
       state.isFinalizing = false;
       state.stopRequested = false;
       if (applied) {

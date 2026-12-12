@@ -614,46 +614,20 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       return json({ ok: true, service: 'voice-card-mail-worker' }, 200, env);
     }
 
-    if (request.method === 'POST' && url.pathname === '/api/asr') {
+    if (request.method === 'POST' && url.pathname === '/api/asr-token') {
       const config = asrConfig(env);
       if (!config.configured) {
         return fail(env, 503, 'ASR_NOT_CONFIGURED', '语音识别服务尚未配置，请使用快速模式。');
       }
-      const declared = Number(request.headers.get('Content-Length'));
-      if (Number.isFinite(declared) && declared > ASR_MAX_BYTES) {
-        return fail(env, 413, 'TOO_LARGE', '录音片段过大，请缩短单次录制时长。');
-      }
-      const bytes = new Uint8Array(await request.arrayBuffer());
-      if (!bytes.byteLength || bytes.byteLength > ASR_MAX_BYTES) {
-        return fail(env, 413, 'TOO_LARGE', '录音片段过大或为空。');
-      }
-      const speakerCount = Math.min(6, Math.max(1, Number(request.headers.get('X-Speaker-Count')) || 1));
-      let binary = '';
-      const STEP = 0x8000;
-      for (let i = 0; i < bytes.length; i += STEP) {
-        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
-      }
-      const submitted = await dashscopeFetch(env, '/api/v1/services/audio/asr/transcription', {
+      const issued = await dashscopeFetch(env, '/api/v1/tokens?expire_in_seconds=1800', {
         method: 'POST',
-        headers: { 'X-DashScope-Async': 'enable' },
-        body: JSON.stringify({
-          model: config.model,
-          input: { file_urls: [`data:audio/wav;base64,${btoa(binary)}`] },
-          parameters: {
-            channel_id: [0],
-            diarization_enabled: speakerCount > 1,
-            speaker_count: speakerCount,
-            disfluency_removal_enabled: true,
-            language_hints: ['zh', 'en'],
-          },
-        }),
+        body: '{}',
       });
-      const result = await submitted.json().catch(() => null);
-      const taskId = result && result.output && result.output.task_id;
-      if (!taskId) {
-        return fail(env, 502, 'ASR_SUBMIT_FAILED', '语音识别提交失败，请改用快速模式重试。');
+      const payload = await issued.json().catch(() => null);
+      if (!payload || !payload.token) {
+        return fail(env, 502, 'ASR_TOKEN_FAILED', '暂时无法获取识别凭证，请稍后重试。');
       }
-      return json({ ok: true, taskId }, 200, env);
+      return json({ ok: true, token: payload.token, expiresAt: payload.expires_at, host: config.host }, 200, env);
     }
 
     if (request.method === 'GET' && url.pathname === '/api/asr-status') {

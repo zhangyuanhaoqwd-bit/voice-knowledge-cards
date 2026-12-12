@@ -66,7 +66,7 @@ function app(options = {}) {
       handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
       currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows,
       initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker, moveSpeaker,
-      setRecordingMode, applyMeetingTranscript, meetingBlobs, downsample, encodeWav };
+      setRecordingMode, applyMeetingTranscript, encodeWav, encodeWavInt16, flushMeetingChunk };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -471,14 +471,16 @@ test('meeting transcript maps speakers to chips and groups consecutive lines', (
   assert.equal(instance.state.finalTranscript.split('\n').length, 2);
 });
 
-test('meeting audio is encoded as 16k mono WAV and split into chunks', () => {
+test('meeting audio is encoded as 16-bit mono WAV', async () => {
   const instance = app();
-  const samples = new Float32Array(16000 * 3);
-  for (let i = 0; i < samples.length; i += 1) samples[i] = Math.sin(i / 20) * 0.4;
-  const blobs = instance.meetingBlobs({ samples, sampleRate: 48000 });
-  assert.equal(blobs.length, 1);
-  assert.ok(blobs[0].size > 44);
-  assert.equal((blobs[0].size - 44) / 2, 16000);
+  const pcm = new Int16Array(16000);
+  for (let i = 0; i < pcm.length; i += 1) pcm[i] = Math.round(Math.sin(i / 20) * 12000);
+  const blob = instance.encodeWavInt16(pcm, 16000);
+  assert.equal(blob.size, 44 + 16000 * 2);
+  const view = new DataView(await blob.arrayBuffer());
+  assert.equal(String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)), 'RIFF');
+  assert.equal(view.getUint32(24, true), 16000);
+  assert.equal(view.getUint16(22, true), 1);
 });
 
 test('card rendering handles markdown, Anki and Zettelkasten shapes', () => {

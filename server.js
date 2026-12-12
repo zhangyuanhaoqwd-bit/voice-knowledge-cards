@@ -94,7 +94,7 @@ function securityHeaders(env) {
         "style-src 'self'",
         "img-src 'self' data:",
         "font-src 'self'",
-        "connect-src 'self' https://voice-knowledge-cards.zhangyuanhaoqwd.workers.dev",
+        "connect-src 'self' https://voice-knowledge-cards.zhangyuanhaoqwd.workers.dev https://ws-m9jlhd9mscy7davl.cn-beijing.maas.aliyuncs.com",
         "media-src 'none'",
         "worker-src 'none'",
         "manifest-src 'self'",

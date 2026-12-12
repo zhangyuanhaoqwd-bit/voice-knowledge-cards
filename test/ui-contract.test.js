@@ -79,8 +79,10 @@ test('the public shell uses no inline scripts, inline styles, or third-party ass
   assert.equal(/<style[\s>]/i.test(notFound), false);
   assert.equal(/\sstyle="/i.test(html), false);
   assert.equal(/\son\w+=/i.test(html), false);
-  // 唯一的第三方来源是声明在 CSP 中的邮件 API 地址。
-  const withoutApiOrigin = html.replace(/https:\/\/voice-knowledge-cards\.zhangyuanhaoqwd\.workers\.dev/g, '');
+  // 第三方来源只允许出现在 CSP 里：邮件/卡片 API 与阿里云语音识别。
+  const withoutApiOrigin = html
+    .replace(/https:\/\/voice-knowledge-cards\.zhangyuanhaoqwd\.workers\.dev/g, '')
+    .replace(/https:\/\/ws-m9jlhd9mscy7davl\.cn-beijing\.maas\.aliyuncs\.com/g, '');
   assert.equal(/https?:\/\/(?!www\.w3\.org)/i.test(withoutApiOrigin), false);
   assert.match(html, /src="local-card\.js\?v=[^"]+"/);
   assert.match(html, /src="record-store\.js\?v=[^"]+"/);
