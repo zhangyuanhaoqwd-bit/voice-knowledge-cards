@@ -66,7 +66,8 @@ function app(options = {}) {
       handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
       currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows,
       initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker, moveSpeaker,
-      setRecordingMode, applyMeetingTranscript, encodeWav, encodeWavInt16, flushMeetingChunk };
+      setRecordingMode, applyMeetingTranscript, encodeWav, encodeWavInt16, flushMeetingChunk,
+      alignMeetingSpeakers, textSimilarity, splitMeetingDocuments, meetingDocumentText };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -469,6 +470,49 @@ test('meeting transcript maps speakers to chips and groups consecutive lines', (
   assert.equal(instance.state.speakers.length, 2);
   assert.equal(instance.state.finalTranscript, '说话人1：先修登录。再发灰度。\n说话人2：我负责文档。');
   assert.equal(instance.state.finalTranscript.split('\n').length, 2);
+});
+
+test('overlapping chunks keep the same speaker identity', () => {
+  const instance = app();
+  const capture = { tail: [{ speaker: 0, text: '这次灰度偏慢，卡在登录并发' }], speakerCount: 1 };
+  const second = instance.alignMeetingSpeakers(capture, [
+    { speaker: 0, start: 0, end: 1500, text: '这次灰度偏慢，卡在登录并发' },
+    { speaker: 1, start: 14000, end: 16000, text: 'token 我改成串行刷新了' },
+  ], 1200000 - 12000, true);
+  assert.equal(second.length, 1, '重叠区的句子被丢弃');
+  assert.equal(second[0].globalSpeaker, 1, '新说话人分配新编号');
+  assert.equal(second[0].start, 1188000 + 14000);
+
+  const third = instance.alignMeetingSpeakers(capture, [
+    { speaker: 1, start: 0, end: 1200, text: 'token 我改成串行刷新了' },
+    { speaker: 0, start: 14000, end: 15000, text: '那就先补监控' },
+  ], 2400000 - 12000, true);
+  assert.equal(third.length, 1, '重叠区句子同样被丢弃');
+  // 重叠区里没出现过的人无法仅凭文本对上号，会分配新编号（已知限制）
+  assert.equal(third[0].globalSpeaker, 2);
+  assert.equal(capture.tail.some(item => item.speaker === 1), true, '重叠区说话人仍留在锚点里');
+});
+
+test('long meetings split into extra documents every 20 minutes', () => {
+  const { createStore } = require('../public/record-store');
+  const memory = new Map();
+  const storage = { getItem: key => memory.get(key) || null, setItem: (key, value) => memory.set(key, value) };
+  const store = createStore(storage, 'docs'); store.load();
+  const instance = app();
+  Object.assign(instance.state, { store, sessionName: '会议录音', startedAt: Date.parse('2026-12-12T01:00:00Z') });
+  instance.el.storageFeedback = element();
+  instance.el.libraryList = Object.assign(element(), { appendChild() {}, replaceChildren() {}, querySelectorAll: () => [] });
+  instance.el.libraryCount = element();
+
+  const saved = instance.splitMeetingDocuments([
+    { globalSpeaker: 0, start: 1000, end: 2000, text: '第一段内容' },
+    { globalSpeaker: 1, start: 1300000, end: 1310000, text: '第二十分钟之后的内容' },
+  ]);
+  assert.equal(saved, 1);
+  const list = store.list();
+  assert.equal(list.length, 1);
+  assert.match(list[0].name, /- 02$/);
+  assert.match(list[0].transcript, /第二十分钟之后的内容/);
 });
 
 test('meeting audio is encoded as 16-bit mono WAV', async () => {

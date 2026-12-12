@@ -665,7 +665,9 @@
 
 
   const MEETING_SAMPLE_RATE = 16000;
-  const MEETING_CHUNK_SECONDS = 300;
+  const MEETING_CHUNK_SECONDS = 1200;
+  const MEETING_OVERLAP_SECONDS = 12;
+  const MEETING_DOC_SECONDS = 1200;
   const MEETING_TARGET_RATE = 16000;
 
   function setRecordingMode(mode) {
@@ -712,12 +714,16 @@
       mute,
       sampleRate: context.sampleRate,
       blocks: [],
+      carry: [],
       pending: 0,
       index: 0,
       limit: context.sampleRate * MEETING_CHUNK_SECONDS,
+      overlap: context.sampleRate * MEETING_OVERLAP_SECONDS,
       queue: Promise.resolve(),
       results: [],
       failed: 0,
+      speakerCount: 0,
+      tail: [],
     };
     processor.onaudioprocess = event => {
       if (!state.isRecording) return;
@@ -740,25 +746,97 @@
 
   function flushMeetingChunk(capture) {
     if (!capture.blocks.length) return;
-    const total = capture.blocks.reduce((sum, block) => sum + block.length, 0);
+    const blocks = capture.carry.concat(capture.blocks);
+    const total = blocks.reduce((sum, block) => sum + block.length, 0);
     const merged = new Int16Array(total);
     let offset = 0;
-    for (const block of capture.blocks) { merged.set(block, offset); offset += block.length; }
+    for (const block of blocks) { merged.set(block, offset); offset += block.length; }
     capture.blocks = [];
     capture.pending = 0;
+    const overlapCount = Math.min(capture.overlap, merged.length);
+    capture.carry = overlapCount > 0 ? [merged.slice(merged.length - overlapCount)] : [];
     const index = capture.index;
     capture.index += 1;
+    const startsAtMs = index === 0 ? 0 : index * MEETING_CHUNK_SECONDS * 1000 - MEETING_OVERLAP_SECONDS * 1000;
     const blob = encodeWavInt16(merged, capture.sampleRate);
     capture.queue = capture.queue.then(async () => {
       try {
-        const segments = await transcribeBlob(blob);
-        capture.results[index] = segments;
+        const raw = await transcribeBlob(blob);
+        capture.results[index] = alignMeetingSpeakers(capture, raw, startsAtMs, index > 0);
       } catch (error) {
         capture.failed += 1;
         capture.results[index] = [];
-        throw error;
       }
-    }).catch(() => {});
+    });
+  }
+
+  function textSimilarity(a, b) {
+    const grams = text => {
+      const value = String(text || '').replace(/[\s，,。.!！?？；;：:、"'“”‘’()（）\[\]【】]/g, '');
+      const set = new Set();
+      for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
+      return set;
+    };
+    const left = grams(a);
+    const right = grams(b);
+    if (!left.size || !right.size) return 0;
+    let shared = 0;
+    for (const gram of left) if (right.has(gram)) shared += 1;
+    return shared / Math.min(left.size, right.size);
+  }
+
+  // 用重叠区把本片的说话人编号映射到全场统一编号
+  function alignMeetingSpeakers(capture, rawSegments, startsAtMs, hasOverlap) {
+    const segments = rawSegments.map(item => ({ ...item, start: item.start + startsAtMs, end: item.end + startsAtMs }));
+    if (!hasOverlap || !capture.tail.length) {
+      const localToGlobal = new Map();
+      for (const segment of segments) {
+        if (segment.speaker === null || segment.speaker === undefined) continue;
+        if (!localToGlobal.has(segment.speaker)) {
+          localToGlobal.set(segment.speaker, capture.speakerCount);
+          capture.speakerCount += 1;
+        }
+        segment.globalSpeaker = localToGlobal.get(segment.speaker);
+      }
+      capture.tail = segments.slice(-6).map(item => ({ speaker: item.globalSpeaker, text: item.text }));
+      return segments.filter(item => item.end > startsAtMs + MEETING_OVERLAP_SECONDS * 1000 || item.start >= startsAtMs + MEETING_OVERLAP_SECONDS * 1000);
+    }
+
+    const boundary = startsAtMs + MEETING_OVERLAP_SECONDS * 1000;
+    const head = segments.filter(item => item.start < boundary);
+    const body = segments.filter(item => item.start >= boundary);
+    const scores = new Map();
+    for (const mine of head) {
+      if (mine.speaker === null || mine.speaker === undefined) continue;
+      for (const prev of capture.tail) {
+        if (prev.speaker === null || prev.speaker === undefined) continue;
+        const score = textSimilarity(mine.text, prev.text);
+        if (score < 0.3) continue;
+        const key = `${mine.speaker}|${prev.speaker}`;
+        scores.set(key, (scores.get(key) || 0) + score);
+      }
+    }
+    const localToGlobal = new Map();
+    const usedGlobal = new Set();
+    const ranked = Array.from(scores.entries()).sort((a, b) => b[1] - a[1]);
+    for (const [key, score] of ranked) {
+      const [local, global] = key.split('|').map(Number);
+      if (localToGlobal.has(local) || usedGlobal.has(global)) continue;
+      if (score < 0.5) continue;
+      localToGlobal.set(local, global);
+      usedGlobal.add(global);
+    }
+    for (const segment of segments) {
+      if (segment.speaker === null || segment.speaker === undefined) continue;
+      if (!localToGlobal.has(segment.speaker)) {
+        localToGlobal.set(segment.speaker, capture.speakerCount);
+        capture.speakerCount += 1;
+      }
+      segment.globalSpeaker = localToGlobal.get(segment.speaker);
+    }
+    const merged = head.concat(body);
+    capture.tail = merged.slice(-6).map(item => ({ speaker: item.globalSpeaker, text: item.text }));
+    return body;
   }
 
   function stopMeetingCapture() {
@@ -878,24 +956,79 @@
     throw new ApiError('语音识别超时，请改用快速模式。', 'ASR_TIMEOUT');
   }
 
+  function meetingDocumentText(segments) {
+    const names = new Map();
+    const order = [];
+    for (const segment of segments) {
+      const id = segment.globalSpeaker;
+      if (id === null || id === undefined) continue;
+      if (!names.has(id)) { names.set(id, `说话人${names.size + 1}`); order.push(id); }
+    }
+    const lines = [];
+    let current = null;
+    let buffer = [];
+    const flush = () => {
+      if (!buffer.length) return;
+      const label = current === null || current === undefined ? '' : `${names.get(current) || '说话人'}：`;
+      lines.push(`${label}${buffer.join('')}`);
+      buffer = [];
+    };
+    for (const segment of segments) {
+      if (segment.globalSpeaker !== current) { flush(); current = segment.globalSpeaker; }
+      buffer.push(segment.text);
+    }
+    flush();
+    return lines.join('\n').slice(0, MAX_TRANSCRIPT_CHARS);
+  }
+
+  function splitMeetingDocuments(segments) {
+    if (!state.store || !segments.length) return 0;
+    const buckets = new Map();
+    for (const segment of segments) {
+      const bucket = Math.floor(segment.start / (MEETING_DOC_SECONDS * 1000));
+      if (bucket === 0) continue;
+      if (!buckets.has(bucket)) buckets.set(bucket, []);
+      buckets.get(bucket).push(segment);
+    }
+    let saved = 0;
+    for (const [bucket, list] of Array.from(buckets.entries()).sort((a, b) => a[0] - b[0])) {
+      const transcript = meetingDocumentText(list);
+      if (!transcript.trim()) continue;
+      const startedAt = (state.startedAt || Date.now()) + bucket * MEETING_DOC_SECONDS * 1000;
+      const name = `${state.sessionName} - ${String(bucket + 1).padStart(2, '0')}`;
+      try {
+        const stored = state.store.put({
+          id: recordId(),
+          name,
+          sessionName: state.sessionName,
+          transcript,
+          recordedAt: new Date(startedAt).toISOString(),
+          durationSeconds: MEETING_DOC_SECONDS,
+        });
+        if (stored) saved += 1;
+      } catch {
+        break;
+      }
+    }
+    if (saved) renderLibrary();
+    return saved;
+  }
+
   function applyMeetingTranscript(segments) {
     if (!segments.length) return false;
     const used = new Map();
-    let order = 0;
     for (const segment of segments) {
-      if (segment.speaker === null || segment.speaker === undefined) continue;
-      if (!used.has(segment.speaker)) {
-        used.set(segment.speaker, order);
-        order += 1;
-      }
+      const id = segment.globalSpeaker !== undefined ? segment.globalSpeaker : segment.speaker;
+      if (id === null || id === undefined) continue;
+      if (!used.has(id)) used.set(id, used.size);
     }
     const names = new Map();
-    for (const [speakerId, index] of used) {
-      const existing = state.speakers[index];
+    for (const [speakerId] of used) {
+      const existing = state.speakers[speakerId];
       if (existing) names.set(speakerId, existing.name);
       else {
+        const created = { id: `s${state.speakerCount + 1}`, name: `说话人${state.speakers.length + 1}`, color: state.speakerCount % SPEAKER_COLORS.length };
         state.speakerCount += 1;
-        const created = { id: `s${state.speakerCount}`, name: `说话人${state.speakers.length + 1}`, color: state.speakerCount % SPEAKER_COLORS.length };
         state.speakers.push(created);
         names.set(speakerId, created.name);
       }
@@ -912,9 +1045,10 @@
       buffer = [];
     };
     for (const segment of segments) {
-      if (segment.speaker !== currentSpeaker) {
+      const id = segment.globalSpeaker !== undefined ? segment.globalSpeaker : segment.speaker;
+      if (id !== currentSpeaker) {
         flush();
-        currentSpeaker = segment.speaker;
+        currentSpeaker = id;
       }
       buffer.push(segment.text);
     }
@@ -1640,15 +1774,18 @@
     try {
       await capture.queue;
       const merged = [];
-      capture.results.forEach((part, index) => {
+      capture.results.forEach(part => {
         if (!Array.isArray(part)) return;
-        const offset = index * MEETING_CHUNK_SECONDS * 1000;
-        for (const item of part) merged.push({ ...item, start: item.start + offset, end: item.end + offset });
+        for (const item of part) merged.push(item);
       });
       if (capture.failed > 0 && !merged.length) {
         throw new ApiError('语音识别失败，请改用快速模式重试。', 'ASR_FAILED');
       }
       const applied = applyMeetingTranscript(merged);
+      if (applied) {
+        const extra = splitMeetingDocuments(merged);
+        if (extra) showToast(`识别完成，另存了 ${extra} 份后续文档。`);
+      }
       state.isFinalizing = false;
       state.stopRequested = false;
       if (applied) {
