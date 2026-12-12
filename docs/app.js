@@ -783,7 +783,7 @@
       headers: {
         'Content-Type': 'audio/wav',
         Accept: 'application/json',
-        'X-Speaker-Count': String(Math.max(1, Math.min(6, state.speakers.length))),
+        'X-Speaker-Count': String(Math.max(2, Math.min(6, state.speakers.length))),
       },
       body: blob,
     });
