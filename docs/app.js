@@ -166,6 +166,10 @@
     isStarting: false,
     isRecording: false,
     wakeLock: null,
+    mode: 'fast',
+    speechSupported: true,
+    capture: null,
+    speaking: false,
     speakers: [],
     activeSpeakerId: null,
     speakerPendingPrefix: true,
@@ -268,6 +272,7 @@
       'export-hint', 'copy-md-label', 'download-md-label',
       'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards', 'clear-cards', 'record-hint',
       'speaker-chips', 'add-speaker', 'rename-speaker', 'speaker-rename-field', 'speaker-rename-input', 'speaker-rename-save', 'speaker-hint',
+      'mode-fast', 'mode-meeting',
       'select-all-docs', 'card-selected', 'doc-selected', 'send-cards', 'send-docs',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
@@ -450,19 +455,21 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
     const secure = window.isSecureContext || isLocalHost;
+    const hasMic = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
+    state.speechSupported = Boolean(SpeechRecognition);
 
     if (!secure) {
       state.canRecord = false;
       state.supportIssue =
         '麦克风需要 HTTPS 环境。请使用部署后的 HTTPS 地址打开本页（本机 localhost 调试除外）。';
-    } else if (!SpeechRecognition) {
-      state.canRecord = false;
-      state.supportIssue =
-        '当前浏览器不支持 Web Speech API 语音识别。推荐使用最新版 Chrome、Edge 或 Safari。你仍可以在下方手动输入文字生成卡片。';
-    } else if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    } else if (!hasMic) {
       state.canRecord = false;
       state.supportIssue =
         '当前浏览器无法访问麦克风。请使用最新版 Chrome、Edge 或 Safari，并确认页面通过 HTTPS 打开。';
+    } else if (!SpeechRecognition && state.mode !== 'meeting') {
+      state.canRecord = false;
+      state.supportIssue =
+        '当前浏览器不支持 Web Speech API 语音识别。可以改用「会议模式」录音，或手动输入文字生成卡片。';
     } else {
       state.canRecord = true;
       state.supportIssue = '';
@@ -655,6 +662,219 @@
     }
   }
 
+
+  const MEETING_SAMPLE_RATE = 16000;
+  const MEETING_CHUNK_SECONDS = 600;
+
+  function setRecordingMode(mode) {
+    state.mode = mode === 'meeting' ? 'meeting' : 'fast';
+    for (const button of [el.modeFast, el.modeMeeting]) {
+      if (!button) continue;
+      button.setAttribute('aria-checked', String(button.dataset.mode === state.mode));
+    }
+    if (el.recordHint && !state.isRecording) {
+      el.recordHint.textContent =
+        state.mode === 'meeting'
+          ? '会议模式会把录音上传到阿里云百炼识别，处理完即删除，不保存音频；识别更准，并能自动区分说话人。'
+          : '录制期间会保持屏幕常亮。手机锁屏或切到其他 App 会中断语音识别（浏览器限制），已转写的内容会保留。';
+      el.recordHint.classList.remove('is-warning');
+    }
+    detectCapabilities();
+    updateButtons();
+    if (el.transcript) {
+      el.transcript.placeholder =
+        state.mode === 'meeting'
+          ? '会议模式：录音结束后自动识别，识别结果会出现在这里。'
+          : '录制时，识别到的文字会出现在这里。也可以直接输入或粘贴文字，再生成卡片。';
+    }
+    updateButtons();
+  }
+
+  function startMeetingCapture(stream) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return false;
+    const context = new AudioContextClass();
+    const source = context.createMediaStreamSource(stream);
+    const processor = context.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    const mute = context.createGain();
+    mute.gain.value = 0;
+    processor.onaudioprocess = event => {
+      if (!state.isRecording) return;
+      const input = event.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(input));
+    };
+    source.connect(processor);
+    processor.connect(mute);
+    mute.connect(context.destination);
+    state.capture = { context, source, processor, mute, chunks, sampleRate: context.sampleRate };
+    return true;
+  }
+
+  function stopMeetingCapture() {
+    const capture = state.capture;
+    state.capture = null;
+    if (!capture) return null;
+    try { capture.processor.disconnect(); } catch { /* 已断开 */ }
+    try { capture.source.disconnect(); } catch { /* 已断开 */ }
+    try { capture.mute.disconnect(); } catch { /* 已断开 */ }
+    try { capture.context.close(); } catch { /* 已关闭 */ }
+    const total = capture.chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const merged = new Float32Array(total);
+    let offset = 0;
+    for (const chunk of capture.chunks) { merged.set(chunk, offset); offset += chunk.length; }
+    return { samples: merged, sampleRate: capture.sampleRate };
+  }
+
+  function downsample(samples, from, to) {
+    if (from === to) return samples;
+    const ratio = from / to;
+    const length = Math.floor(samples.length / ratio);
+    const out = new Float32Array(length);
+    for (let i = 0; i < length; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(Math.floor((i + 1) * ratio), samples.length);
+      let sum = 0;
+      for (let j = start; j < end; j += 1) sum += samples[j];
+      out[i] = sum / Math.max(1, end - start);
+    }
+    return out;
+  }
+
+  function encodeWav(samples, sampleRate) {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    const writeString = (offset, text) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    writeString(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeString(8, 'WAVE');
+    writeString(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeString(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+    for (let i = 0; i < samples.length; i += 1) {
+      const value = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(44 + i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  function meetingBlobs(capture) {
+    const samples = downsample(capture.samples, capture.sampleRate, MEETING_SAMPLE_RATE);
+    const perChunk = MEETING_SAMPLE_RATE * MEETING_CHUNK_SECONDS;
+    const blobs = [];
+    for (let offset = 0; offset < samples.length; offset += perChunk) {
+      blobs.push(encodeWav(samples.subarray(offset, Math.min(offset + perChunk, samples.length)), MEETING_SAMPLE_RATE));
+    }
+    return blobs.length ? blobs : [encodeWav(samples, MEETING_SAMPLE_RATE)];
+  }
+
+  async function submitMeetingChunk(blob) {
+    const response = await fetch(apiUrl('/api/asr'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'audio/wav',
+        Accept: 'application/json',
+        'X-Speaker-Count': String(Math.max(1, Math.min(6, state.speakers.length))),
+      },
+      body: blob,
+    });
+    const data = await readJson(response);
+    if (!response.ok || !data || !data.ok || !data.taskId) {
+      throw new ApiError((data && data.error && data.error.message) || '语音识别提交失败。', data && data.error ? data.error.code : null);
+    }
+    return data.taskId;
+  }
+
+  async function waitMeetingTask(taskId) {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      await new Promise(resolve => window.setTimeout(resolve, attempt < 5 ? 1200 : 3000));
+      const response = await fetch(apiUrl(`/api/asr-status?task=${encodeURIComponent(taskId)}`), {
+        headers: { Accept: 'application/json' },
+      });
+      const data = await readJson(response);
+      if (response.ok && data && data.status === 'succeeded') return data.segments || [];
+      if (data && (data.status === 'pending' || data.status === 'running')) continue;
+      throw new ApiError((data && data.error && data.error.message) || '语音识别失败。', data && data.error ? data.error.code : null);
+    }
+    throw new ApiError('语音识别超时，请改用快速模式。', 'ASR_TIMEOUT');
+  }
+
+  async function transcribeMeeting(capture) {
+    const blobs = meetingBlobs(capture);
+    const segments = [];
+    let offsetMs = 0;
+    for (const blob of blobs) {
+      const taskId = await submitMeetingChunk(blob);
+      const part = await waitMeetingTask(taskId);
+      const durationMs = part.length ? part[part.length - 1].end : 0;
+      for (const item of part) {
+        segments.push({ ...item, start: item.start + offsetMs, end: item.end + offsetMs });
+      }
+      offsetMs += durationMs + 200;
+    }
+    return segments;
+  }
+
+  function applyMeetingTranscript(segments) {
+    if (!segments.length) return false;
+    const used = new Map();
+    let order = 0;
+    for (const segment of segments) {
+      if (segment.speaker === null || segment.speaker === undefined) continue;
+      if (!used.has(segment.speaker)) {
+        used.set(segment.speaker, order);
+        order += 1;
+      }
+    }
+    const names = new Map();
+    for (const [speakerId, index] of used) {
+      const existing = state.speakers[index];
+      if (existing) names.set(speakerId, existing.name);
+      else {
+        state.speakerCount += 1;
+        const created = { id: `s${state.speakerCount}`, name: `说话人${state.speakers.length + 1}`, color: state.speakerCount % SPEAKER_COLORS.length };
+        state.speakers.push(created);
+        names.set(speakerId, created.name);
+      }
+    }
+    renderSpeakers();
+
+    const lines = [];
+    let currentSpeaker = null;
+    let buffer = [];
+    const flush = () => {
+      if (!buffer.length) return;
+      const label = currentSpeaker === null ? '' : `${names.get(currentSpeaker) || '说话人'}：`;
+      lines.push(`${label}${buffer.join('')}`);
+      buffer = [];
+    };
+    for (const segment of segments) {
+      if (segment.speaker !== currentSpeaker) {
+        flush();
+        currentSpeaker = segment.speaker;
+      }
+      buffer.push(segment.text);
+    }
+    flush();
+
+    const text = lines.join('\n').slice(0, MAX_TRANSCRIPT_CHARS);
+    state.finalTranscript = text;
+    state.interimTranscript = '';
+    state.speakerPendingPrefix = true;
+    if (el.transcript) el.transcript.value = text;
+    updateCharCount();
+    return true;
+  }
+
   async function startRecording() {
     if (!state.canRecord || state.isRecording || state.isStarting) return;
     if (state.storageBlocked || state.pendingRecord || state.capacityResolve) return;
@@ -727,7 +947,17 @@
     setPhase('recording');
     startTimer();
     startAudioMeter(stream);
-    startSpeechRecognition();
+    if (state.mode === 'meeting') {
+      if (!startMeetingCapture(stream)) {
+        showToast('当前浏览器不支持会议模式录音，已切回快速模式。', { error: true });
+        setRecordingMode('fast');
+        startSpeechRecognition();
+      } else if (el.transcript) {
+        el.transcript.placeholder = '会议模式录音中…结束后会自动识别并标注说话人。';
+      }
+    } else {
+      startSpeechRecognition();
+    }
     updateButtons();
   }
 
@@ -1197,9 +1427,16 @@
       }
     }
 
+    const capture = state.mode === 'meeting' ? stopMeetingCapture() : null;
     stopAudioMeter();
     stopMediaTracks();
     if (el.recordStage) el.recordStage.dataset.recording = 'false';
+
+    if (capture) {
+      if (auto) showToast(reason || '录制已自动结束。', { duration: 4200 });
+      finishMeetingRecording(capture);
+      return;
+    }
 
     if (auto) {
       showToast(reason || '录制已自动结束。', { duration: 4200 });
@@ -1341,6 +1578,38 @@
     updateCharCount();
     setPhase('idle');
     updateButtons();
+  }
+
+  async function finishMeetingRecording(capture) {
+    setPhase('transcribing', '录音已结束，正在上传识别，请稍候…');
+    if (el.transcript) el.transcript.placeholder = '正在识别…';
+    try {
+      const segments = await transcribeMeeting(capture);
+      const applied = applyMeetingTranscript(segments);
+      state.isFinalizing = false;
+      state.stopRequested = false;
+      if (applied) {
+        setPhase('ready', '识别完成，可以生成知识卡片。');
+        showToast('会议录音已识别，点击「生成知识卡片」即可。');
+        await saveCurrentDocument();
+      } else {
+        setPhase('ready', '这段录音没有识别到内容。');
+      }
+    } catch (error) {
+      state.isFinalizing = false;
+      state.stopRequested = false;
+      const message =
+        error instanceof ApiError && error.code === 'ASR_NOT_CONFIGURED'
+          ? '会议模式尚未配置语音识别，已保留录音时长，可改用快速模式重录。'
+          : `识别失败：${(error && error.message) || '网络异常'}。可改用快速模式重录。`;
+      setPhase('error', message);
+      showToast(message, { error: true, duration: 5200 });
+    } finally {
+      if (el.transcript) {
+        el.transcript.placeholder = '会议模式：录音结束后自动识别，识别结果会出现在这里。';
+      }
+      updateButtons();
+    }
   }
 
   function buildLocalFallback(transcript, recordedAt, mode) {
@@ -2405,6 +2674,8 @@
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
     if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
     if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
+    if (el.modeFast) el.modeFast.addEventListener('click', () => { if (!state.isRecording) setRecordingMode('fast'); });
+    if (el.modeMeeting) el.modeMeeting.addEventListener('click', () => { if (!state.isRecording) setRecordingMode('meeting'); });
     if (el.addSpeaker) el.addSpeaker.addEventListener('click', addSpeaker);
     if (el.renameSpeaker && el.speakerRenameField && el.speakerRenameInput) {
       el.renameSpeaker.addEventListener('click', () => {
@@ -2870,6 +3141,7 @@
     if (el.exportFormat) el.exportFormat.value = state.exportFormat;
     initTabs();
     initSpeakers();
+    setRecordingMode('fast');
     initLibrary();
     initWaveform();
     bindEvents();

@@ -65,7 +65,8 @@ function app(options = {}) {
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
       handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
       currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows,
-      initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker, moveSpeaker };
+      initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker, moveSpeaker,
+      setRecordingMode, applyMeetingTranscript, meetingBlobs, downsample, encodeWav };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -449,6 +450,35 @@ test('speakers can be reordered without changing the active one', () => {
   assert.equal(instance.moveSpeaker(instance.state.speakers[0].id, 2), true);
   assert.equal(instance.state.speakers.map(speaker => `${speaker.id}:${speaker.color}`).sort().join(','), colors.split(',').sort().join(','));
   assert.equal(instance.moveSpeaker('missing', 0), false);
+});
+
+test('meeting transcript maps speakers to chips and groups consecutive lines', () => {
+  const instance = app();
+  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {}, querySelectorAll: () => [] });
+  instance.el.addSpeaker = Object.assign(element(), {});
+  instance.el.transcript = Object.assign(element(), {});
+  instance.el.charCount = element();
+  instance.initSpeakers();
+
+  const applied = instance.applyMeetingTranscript([
+    { speaker: 0, start: 0, end: 1000, text: '先修登录。' },
+    { speaker: 0, start: 1000, end: 2000, text: '再发灰度。' },
+    { speaker: 3, start: 2000, end: 3000, text: '我负责文档。' },
+  ]);
+  assert.equal(applied, true);
+  assert.equal(instance.state.speakers.length, 2);
+  assert.equal(instance.state.finalTranscript, '说话人1：先修登录。再发灰度。\n说话人2：我负责文档。');
+  assert.equal(instance.state.finalTranscript.split('\n').length, 2);
+});
+
+test('meeting audio is encoded as 16k mono WAV and split into chunks', () => {
+  const instance = app();
+  const samples = new Float32Array(16000 * 3);
+  for (let i = 0; i < samples.length; i += 1) samples[i] = Math.sin(i / 20) * 0.4;
+  const blobs = instance.meetingBlobs({ samples, sampleRate: 48000 });
+  assert.equal(blobs.length, 1);
+  assert.ok(blobs[0].size > 44);
+  assert.equal((blobs[0].size - 44) / 2, 16000);
 });
 
 test('card rendering handles markdown, Anki and Zettelkasten shapes', () => {

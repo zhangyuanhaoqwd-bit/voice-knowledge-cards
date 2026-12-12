@@ -543,6 +543,54 @@ async function sendWithResend({ to, card, cards, documents, format, env }) {
   }
 }
 
+
+// ---- 阿里百炼语音识别（会议模式：录音上传 + 说话人分离）----
+const ASR_MAX_BYTES = 40 * 1024 * 1024;
+
+function asrConfig(env) {
+  const apiKey = String(env.DASHSCOPE_API_KEY || '').trim();
+  const host = String(env.DASHSCOPE_HOST || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const model = String(env.ASR_MODEL || 'paraformer-v2').trim();
+  return { apiKey, host, model, configured: Boolean(apiKey && host && model) };
+}
+
+async function dashscopeFetch(env, path, init = {}) {
+  const config = asrConfig(env);
+  return fetch(`https://${config.host}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+      ...(init.headers || {}),
+    },
+  });
+}
+
+function normalizeSegments(payload) {
+  const transcripts = (payload && payload.transcripts) || [];
+  const segments = [];
+  for (const transcript of transcripts) {
+    for (const sentence of transcript.sentences || []) {
+      const text = String(sentence.text || '').trim();
+      if (!text) continue;
+      segments.push({
+        speaker: Number.isInteger(sentence.speaker_id) ? sentence.speaker_id : null,
+        start: Math.round(Number(sentence.begin_time) || 0),
+        end: Math.round(Number(sentence.end_time) || 0),
+        text,
+      });
+    }
+  }
+  segments.sort((a, b) => a.start - b.start);
+  return segments;
+}
+
+// 旧的音频暂存 DO（已改为 base64 直传，保留空类以兼容线上命名空间）
+export class AudioStore {
+  constructor(state) { this.state = state; }
+  async fetch() { return new Response('gone', { status: 410 }); }
+}
+
 export function createWorker({ loadMailer = () => import('worker-mailer') } = {}) {
   return {
   async fetch(request, env) {
@@ -564,6 +612,68 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
 
     if (request.method === 'GET' && url.pathname === '/api/health') {
       return json({ ok: true, service: 'voice-card-mail-worker' }, 200, env);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/asr') {
+      const config = asrConfig(env);
+      if (!config.configured) {
+        return fail(env, 503, 'ASR_NOT_CONFIGURED', '语音识别服务尚未配置，请使用快速模式。');
+      }
+      const declared = Number(request.headers.get('Content-Length'));
+      if (Number.isFinite(declared) && declared > ASR_MAX_BYTES) {
+        return fail(env, 413, 'TOO_LARGE', '录音片段过大，请缩短单次录制时长。');
+      }
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (!bytes.byteLength || bytes.byteLength > ASR_MAX_BYTES) {
+        return fail(env, 413, 'TOO_LARGE', '录音片段过大或为空。');
+      }
+      const speakerCount = Math.min(6, Math.max(1, Number(request.headers.get('X-Speaker-Count')) || 1));
+      let binary = '';
+      const STEP = 0x8000;
+      for (let i = 0; i < bytes.length; i += STEP) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
+      }
+      const submitted = await dashscopeFetch(env, '/api/v1/services/audio/asr/transcription', {
+        method: 'POST',
+        headers: { 'X-DashScope-Async': 'enable' },
+        body: JSON.stringify({
+          model: config.model,
+          input: { file_urls: [`data:audio/wav;base64,${btoa(binary)}`] },
+          parameters: {
+            channel_id: [0],
+            diarization_enabled: speakerCount > 1,
+            speaker_count: speakerCount,
+            disfluency_removal_enabled: true,
+            language_hints: ['zh', 'en'],
+          },
+        }),
+      });
+      const result = await submitted.json().catch(() => null);
+      const taskId = result && result.output && result.output.task_id;
+      if (!taskId) {
+        return fail(env, 502, 'ASR_SUBMIT_FAILED', '语音识别提交失败，请改用快速模式重试。');
+      }
+      return json({ ok: true, taskId }, 200, env);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/asr-status') {
+      const taskId = url.searchParams.get('task') || '';
+      if (!/^[0-9a-f-]{20,}$/i.test(taskId)) return fail(env, 422, 'INVALID_TASK', '任务参数不正确。');
+      const polled = await dashscopeFetch(env, `/api/v1/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
+      const task = await polled.json().catch(() => null);
+      const status = task && task.output && task.output.task_status;
+      if (status === 'FAILED') {
+        return fail(env, 502, 'ASR_FAILED', '语音识别失败，请改用快速模式重试。');
+      }
+      if (status !== 'SUCCEEDED') {
+        return json({ ok: true, status: status === 'RUNNING' ? 'running' : 'pending' }, 200, env);
+      }
+      const file = (task.output.results || [])[0] || {};
+      if (!file.transcription_url) return fail(env, 502, 'ASR_EMPTY', '识别结果为空。');
+      const payload = await (await fetch(file.transcription_url)).json().catch(() => null);
+      const segments = normalizeSegments(payload);
+      if (!segments.length) return fail(env, 422, 'ASR_EMPTY', '这段录音没有识别到内容。');
+      return json({ ok: true, status: 'succeeded', segments }, 200, env);
     }
 
     if (request.method === 'POST' && url.pathname === '/api/card') {

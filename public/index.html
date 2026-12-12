@@ -21,12 +21,12 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <meta name="apple-mobile-web-app-title" content="音传文" />
     <meta name="application-name" content="音传文" />
-    <link rel="stylesheet" href="styles.css?v=20261212-p0-4" />
-    <script src="local-card.js?v=20261212-p0-4" defer></script>
-    <script src="card-formats.js?v=20261212-p0-4" defer></script>
-    <script src="record-store.js?v=20261212-p0-4" defer></script>
-    <script src="config.js?v=20261212-p0-4" defer></script>
-    <script src="app.js?v=20261212-p0-4" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261212-p1b" />
+    <script src="local-card.js?v=20261212-p1b" defer></script>
+    <script src="card-formats.js?v=20261212-p1b" defer></script>
+    <script src="record-store.js?v=20261212-p1b" defer></script>
+    <script src="config.js?v=20261212-p1b" defer></script>
+    <script src="app.js?v=20261212-p1b" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -174,6 +174,17 @@
             </div>
 
             <div class="waveform" id="waveform" aria-hidden="true"></div>
+          </div>
+
+          <div class="mode-switch" id="mode-switch" role="radiogroup" aria-label="录音模式">
+            <button class="mode-option" type="button" data-mode="fast" role="radio" aria-checked="true" id="mode-fast">
+              <strong>快速模式</strong>
+              <span>浏览器实时识别，不上传音频</span>
+            </button>
+            <button class="mode-option" type="button" data-mode="meeting" role="radio" aria-checked="false" id="mode-meeting">
+              <strong>会议模式</strong>
+              <span>录音上传识别，口音更准、自动分说话人</span>
+            </button>
           </div>
 
           <div class="record-actions">
@@ -459,7 +470,7 @@
               </svg>
             </span>
             <h3>音频不由本站保存</h3>
-            <p>本应用不上传或留存音频。浏览器内置识别服务的数据处理方式，以浏览器厂商说明为准。</p>
+            <p>快速模式不上传音频。会议模式会把录音片段上传到阿里云百炼识别，识别完成后立即删除，不保存音频；浏览器内置识别服务的数据处理方式以浏览器厂商说明为准。</p>
           </article>
         </div>
       </section>
