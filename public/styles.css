@@ -2516,3 +2516,118 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
 /* 录制提示 */
 .record-hint { margin: 10px 0 4px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
 .record-hint.is-warning { color: #9a5a1c; }
+
+/* ---- 发言人标记（多人对话） ---- */
+.speaker-bar {
+  margin: 18px 0 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+
+.speaker-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.speaker-bar-label {
+  font: 600 13px/1.4 var(--font-sans);
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.speaker-bar-head .field-help { margin: 0; font-size: 12px; }
+
+.speaker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.speaker-chip {
+  --speaker-color: var(--green);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--ink-soft);
+  font: 500 13px/1.2 var(--font-sans);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.speaker-chip:hover { border-color: var(--line-strong); }
+
+.speaker-chip[data-active="true"] {
+  border-color: var(--speaker-color);
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--speaker-color) 18%, transparent);
+}
+
+.speaker-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--speaker-color);
+  opacity: 0.55;
+}
+
+.speaker-chip[data-active="true"] .speaker-dot { opacity: 1; }
+
+.speaker-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.speaker-bar-actions .text-button { font-size: 12.5px; }
+
+.speaker-rename-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.speaker-rename-field input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: #fff;
+  font: 13px/1.2 var(--font-sans);
+  color: var(--ink);
+}
+
+.speaker-rename-field input:focus {
+  outline: none;
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(47, 107, 78, 0.12);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 640px) {
+  .speaker-bar { padding: 12px 12px; }
+  .speaker-chip { padding: 6px 12px; }
+}

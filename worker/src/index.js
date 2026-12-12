@@ -587,6 +587,9 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
         return fail(env, 422, 'INVALID_TRANSCRIPT', '转写内容太短，无法提炼。');
       }
       const cardFormat = ['markdown', 'anki', 'zettel'].includes(body.format) ? body.format : 'markdown';
+      const speakers = Array.isArray(body.speakers)
+        ? body.speakers.filter(name => typeof name === 'string' && name.trim()).slice(0, 6).map(name => name.trim().slice(0, 12))
+        : [];
       let result = null;
       try {
         result = await ai.generateCard({
@@ -596,14 +599,15 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           timeZone: body.timeZone,
           durationSeconds: Number(body.durationSeconds) || 0,
           mode: body.mode === 'manual' ? 'manual' : 'recording',
+          speakers,
           env,
           timeoutMs: 40000,
         });
-      } catch (error) {
-        result = { engine: 'error', message: String((error && error.message) || error) };
+      } catch {
+        result = null;
       }
       if (!result || result.engine !== 'ai') {
-        return json({ ok: false, error: { code: 'AI_UNAVAILABLE', message: '大模型提炼暂时不可用，请使用本地抽取。' }, debug: { engine: result && result.engine, message: result && result.message } }, 502, env);
+        return fail(env, 502, 'AI_UNAVAILABLE', '大模型提炼暂时不可用，请使用本地抽取。');
       }
       return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, format: cardFormat, card: result.card }, 200, env);
     }

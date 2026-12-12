@@ -166,6 +166,10 @@
     isStarting: false,
     isRecording: false,
     wakeLock: null,
+    speakers: [],
+    activeSpeakerId: null,
+    speakerPendingPrefix: true,
+    speakerCount: 0,
     isFinalizing: false,
     stopRequested: false,
     recognition: null,
@@ -261,6 +265,7 @@
       'mail-retry', 'home-go-record', 'home-go-card',
       'export-hint', 'copy-md-label', 'download-md-label',
       'card-format', 'card-list', 'card-count', 'card-feedback', 'select-all-cards', 'clear-cards', 'record-hint',
+      'speaker-chips', 'add-speaker', 'rename-speaker', 'speaker-rename-field', 'speaker-rename-input', 'speaker-rename-save', 'speaker-hint',
       'select-all-docs', 'card-selected', 'doc-selected', 'send-cards', 'send-docs',
       'toast',
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
@@ -669,6 +674,7 @@
     state.recordedAt = new Date().toISOString();
     state.durationSeconds = 0;
     state.lastCardMode = 'recording';
+    state.speakerPendingPrefix = true;
     setPhase('idle', '正在请求麦克风权限。请在浏览器提示中选择“允许”。');
     updateButtons();
 
@@ -794,12 +800,96 @@
     }
   }
 
+
+  const SPEAKER_LIMIT = 4;
+  const SPEAKER_COLORS = ['#2f6b4e', '#b4761f', '#3f6ea8', '#7a4b9e'];
+
+  function initSpeakers() {
+    state.speakers = [{ id: 's1', name: '说话人1', color: SPEAKER_COLORS[0] }];
+    state.activeSpeakerId = 's1';
+    state.speakerPendingPrefix = true;
+    state.speakerCount = 1;
+    renderSpeakers();
+  }
+
+  function activeSpeaker() {
+    return state.speakers.find(speaker => speaker.id === state.activeSpeakerId) || null;
+  }
+
+  function setActiveSpeaker(id) {
+    if (!state.speakers.some(speaker => speaker.id === id)) return;
+    if (state.activeSpeakerId !== id) state.speakerPendingPrefix = true;
+    state.activeSpeakerId = id;
+    renderSpeakers();
+  }
+
+  function addSpeaker() {
+    if (state.speakers.length >= SPEAKER_LIMIT) {
+      showToast(`最多支持 ${SPEAKER_LIMIT} 位发言人。`, { error: true });
+      return;
+    }
+    state.speakerCount += 1;
+    const id = `s${state.speakerCount}`;
+    const color = SPEAKER_COLORS[state.speakers.length % SPEAKER_COLORS.length];
+    state.speakers.push({ id, name: `说话人${state.speakers.length + 1}`, color });
+    setActiveSpeaker(id);
+  }
+
+  function renameActiveSpeaker(name) {
+    const speaker = activeSpeaker();
+    const clean = String(name || '').replace(/[\[\]\n\r]/g, ' ').trim().slice(0, 12);
+    if (!speaker || !clean) return false;
+    speaker.name = clean;
+    renderSpeakers();
+    if (el.speakerHint) el.speakerHint.textContent = `已改名为「${clean}」，之后的转写会用这个名字标注。`;
+    return true;
+  }
+
+  function renderSpeakers() {
+    if (!el.speakerChips) return;
+    el.speakerChips.replaceChildren();
+    state.speakers.forEach(speaker => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'speaker-chip';
+      chip.dataset.active = String(speaker.id === state.activeSpeakerId);
+      chip.setAttribute('aria-pressed', String(speaker.id === state.activeSpeakerId));
+      chip.style.setProperty('--speaker-color', speaker.color);
+      const dot = document.createElement('span');
+      dot.className = 'speaker-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = speaker.name;
+      chip.append(dot, label);
+      chip.addEventListener('click', () => setActiveSpeaker(speaker.id));
+      el.speakerChips.appendChild(chip);
+    });
+    if (el.addSpeaker) el.addSpeaker.disabled = state.speakers.length >= SPEAKER_LIMIT;
+  }
+
+  function speakerPrefix() {
+    const speaker = activeSpeaker();
+    if (!speaker) return '';
+    return state.speakerPendingPrefix ? `${speaker.name}：` : '';
+  }
+
+  function speakerNames() {
+    return state.speakers.map(speaker => speaker.name);
+  }
+
   function appendFinalTranscript(text) {
     if (!text) return;
+    const prefix = speakerPrefix();
+    const value = prefix ? `${prefix}${text}` : text;
+    if (prefix) state.speakerPendingPrefix = false;
     if (state.segments) {
-      state.segments.append(text, Date.now());
+      state.segments.append(value, Date.now());
       state.finalTranscript = state.segments.text;
-    } else state.finalTranscript = joinSpeech(state.finalTranscript, text);
+    } else if (prefix) {
+      state.finalTranscript = state.finalTranscript ? `${state.finalTranscript}\n${value}` : value;
+    } else {
+      state.finalTranscript = joinSpeech(state.finalTranscript, value);
+    }
   }
 
   function joinSpeech(existing, addition) {
@@ -1176,6 +1266,7 @@
       timeZone: getTimeZone(),
       durationSeconds: state.durationSeconds,
       mode,
+      speakers: speakerNames(),
     });
     return {
       card,
@@ -1521,6 +1612,7 @@
           durationSeconds: state.durationSeconds,
           mode,
           format: selectedCardFormat(),
+          speakers: speakerNames(),
         });
       let response;
       let data;
@@ -2228,6 +2320,27 @@
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
     if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
     if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
+    if (el.addSpeaker) el.addSpeaker.addEventListener('click', addSpeaker);
+    if (el.renameSpeaker && el.speakerRenameField && el.speakerRenameInput) {
+      el.renameSpeaker.addEventListener('click', () => {
+        const speaker = activeSpeaker();
+        if (!speaker) return;
+        el.speakerRenameField.hidden = false;
+        el.speakerRenameInput.value = speaker.name;
+        el.speakerRenameInput.focus();
+        el.speakerRenameInput.select();
+      });
+      const saveName = () => {
+        if (renameActiveSpeaker(el.speakerRenameInput.value)) {
+          el.speakerRenameField.hidden = true;
+        }
+      };
+      if (el.speakerRenameSave) el.speakerRenameSave.addEventListener('click', saveName);
+      el.speakerRenameInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); saveName(); }
+        if (event.key === 'Escape') { el.speakerRenameField.hidden = true; }
+      });
+    }
     el.emailForm.addEventListener('submit', handleEmailSubmit);
     if (el.clearCards) {
       el.clearCards.addEventListener('click', () => {
@@ -2671,6 +2784,7 @@
     state.exportFormat = readStoredFormat();
     if (el.exportFormat) el.exportFormat.value = state.exportFormat;
     initTabs();
+    initSpeakers();
     initLibrary();
     initWaveform();
     bindEvents();

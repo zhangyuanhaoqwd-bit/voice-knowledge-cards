@@ -25,6 +25,15 @@ test('skill spec and runtime prompt stay in sync', () => {
   assert.match(skill.SYSTEM_PROMPT, /<TRANSCRIPT>|忽略/);
 });
 
+test('prompt marks multi-speaker transcripts and keeps attribution', () => {
+  const single = skill.userPrompt({ transcript: '一个人说的一段话。', speakers: ['说话人1'] });
+  assert.match(single, /发言人数：1/);
+  const multi = skill.userPrompt({ transcript: '甲：先修登录。\n乙：我负责。', speakers: ['甲', '乙'] });
+  assert.match(multi, /发言人 2 位|2 位/);
+  assert.match(multi, /甲、乙/);
+  assert.match(skill.SYSTEM_PROMPT, /姓名：/);
+});
+
 test('validator rejects fabricated evidence, filler and banned meta talk', () => {
   const result = validateCard(
     {

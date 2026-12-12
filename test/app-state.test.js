@@ -17,6 +17,30 @@ function element(value = '') {
   };
 }
 
+function fakeNode(tag = 'div') {
+  return {
+    tagName: tag.toUpperCase(),
+    dataset: {},
+    style: { setProperty() {}, removeProperty() {} },
+    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+    children: [],
+    textContent: '',
+    hidden: false,
+    disabled: false,
+    type: '',
+    value: '',
+    setAttribute() {},
+    removeAttribute() {},
+    addEventListener() {},
+    append(...nodes) { this.children.push(...nodes); },
+    appendChild(node) { this.children.push(node); return node; },
+    replaceChildren() { this.children.length = 0; },
+    querySelector() { return null; },
+    focus() {},
+    select() {},
+  };
+}
+
 function app(options = {}) {
   const timers = new Map();
   const intervals = new Map();
@@ -31,7 +55,8 @@ function app(options = {}) {
     ...options.window,
   };
   const context = vm.createContext({
-    window, document: { readyState: 'loading', addEventListener() {} },
+    window,
+    document: { readyState: 'loading', addEventListener() {}, createElement: tag => fakeNode(tag) },
     navigator: options.navigator || {}, Intl, AbortController, URL, Blob, Date: options.Date || Date,
     fetch: options.fetch || (() => { throw new Error('Unexpected network request'); }),
   });
@@ -39,7 +64,8 @@ function app(options = {}) {
   vm.runInContext(source.replace(/\}\)\(\);\s*$/, `
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
       handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
-      currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows };
+      currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows,
+      initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -363,6 +389,40 @@ test('stored documents are packaged as Markdown regardless of the card format', 
   assert.equal(await instance.sendStoredPackage(), true);
   assert.equal(captured.format, 'markdown');
   assert.equal(captured.cards.length, 2);
+});
+
+test('speaker switching labels the transcript per speaker', () => {
+  const instance = app();
+  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {} });
+  instance.el.addSpeaker = Object.assign(element(), {});
+  instance.initSpeakers();
+
+  instance.appendFinalTranscript('先修复登录问题。');
+  assert.equal(instance.state.finalTranscript, '说话人1：先修复登录问题。');
+
+  instance.appendFinalTranscript('大概明天完成。');
+  assert.equal(instance.state.finalTranscript, '说话人1：先修复登录问题。大概明天完成。');
+
+  instance.addSpeaker();
+  assert.equal(instance.state.speakers.length, 2);
+  instance.appendFinalTranscript('我来负责。');
+  assert.match(instance.state.finalTranscript, /说话人2：我来负责。$/);
+  assert.match(instance.state.finalTranscript, /说话人1：先修复登录问题。/);
+
+  instance.renameActiveSpeaker('张经理');
+  assert.equal(instance.activeSpeaker().name, '张经理');
+  instance.setActiveSpeaker('s1');
+  instance.appendFinalTranscript('那我来配合。');
+  assert.match(instance.state.finalTranscript, /说话人1：那我来配合。$/);
+});
+
+test('speaker additions stop at the limit of four', () => {
+  const instance = app();
+  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {} });
+  instance.el.addSpeaker = Object.assign(element(), {});
+  instance.initSpeakers();
+  for (let i = 0; i < 5; i += 1) instance.addSpeaker();
+  assert.equal(instance.state.speakers.length, 4);
 });
 
 test('card rendering handles markdown, Anki and Zettelkasten shapes', () => {

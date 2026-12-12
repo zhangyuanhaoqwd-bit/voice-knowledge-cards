@@ -21,12 +21,12 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <meta name="apple-mobile-web-app-title" content="音传文" />
     <meta name="application-name" content="音传文" />
-    <link rel="stylesheet" href="styles.css?v=20261210-v1-12" />
-    <script src="local-card.js?v=20261210-v1-12" defer></script>
-    <script src="card-formats.js?v=20261210-v1-12" defer></script>
-    <script src="record-store.js?v=20261210-v1-12" defer></script>
-    <script src="config.js?v=20261210-v1-12" defer></script>
-    <script src="app.js?v=20261210-v1-12" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261212-p0" />
+    <script src="local-card.js?v=20261212-p0" defer></script>
+    <script src="card-formats.js?v=20261212-p0" defer></script>
+    <script src="record-store.js?v=20261212-p0" defer></script>
+    <script src="config.js?v=20261212-p0" defer></script>
+    <script src="app.js?v=20261212-p0" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -196,6 +196,23 @@
           </p>
 
           <div class="browser-note" id="browser-note" role="alert" hidden></div>
+
+          <div class="speaker-bar" id="speaker-bar">
+            <div class="speaker-bar-head">
+              <span class="speaker-bar-label">发言人</span>
+              <span class="field-help" id="speaker-hint">多人对话时点一下切换，转写会自动标注是谁说的。</span>
+            </div>
+            <div class="speaker-chips" id="speaker-chips" role="group" aria-label="选择当前发言人"></div>
+            <div class="speaker-bar-actions">
+              <button class="text-button" id="add-speaker" type="button">+ 添加发言人</button>
+              <button class="text-button" id="rename-speaker" type="button">改名</button>
+              <label class="speaker-rename-field" id="speaker-rename-field" hidden>
+                <span class="visually-hidden">新的发言人名称</span>
+                <input id="speaker-rename-input" type="text" maxlength="12" placeholder="例如：张经理" />
+                <button class="text-button" id="speaker-rename-save" type="button">保存</button>
+              </label>
+            </div>
+          </div>
 
           <div class="transcript-block">
             <div class="field-heading">
