@@ -305,7 +305,7 @@
     el.waveform.appendChild(fragment);
   }
 
-  function setPhase(phase, detail) {
+  function setPhase(phase, detail, caption) {
     const safePhase = STATUS[phase] ? phase : 'idle';
     const meta = STATUS[safePhase];
     state.phase = safePhase;
@@ -315,7 +315,7 @@
     if (el.statusLabel) el.statusLabel.textContent = meta.label;
     if (el.statusDetail) el.statusDetail.textContent = detail || meta.detail;
     if (el.recordStateText) el.recordStateText.textContent = meta.stage;
-    if (el.stageCaption) el.stageCaption.textContent = meta.caption;
+    if (el.stageCaption) el.stageCaption.textContent = caption || meta.caption;
 
     updateFlow(safePhase);
     updateButtons();
@@ -799,7 +799,7 @@
         segment.globalSpeaker = localToGlobal.get(segment.speaker);
       }
       capture.tail = segments.slice(-6).map(item => ({ speaker: item.globalSpeaker, text: item.text }));
-      return segments.filter(item => item.end > startsAtMs + MEETING_OVERLAP_SECONDS * 1000 || item.start >= startsAtMs + MEETING_OVERLAP_SECONDS * 1000);
+      return segments;
     }
 
     const boundary = startsAtMs + MEETING_OVERLAP_SECONDS * 1000;
@@ -1329,6 +1329,10 @@
 
   function renderSpeakers() {
     if (!el.speakerChips) return;
+    const before = new Map();
+    for (const chip of el.speakerChips.querySelectorAll('.speaker-chip')) {
+      if (chip.dataset.speakerId) before.set(chip.dataset.speakerId, chip.getBoundingClientRect());
+    }
     el.speakerChips.replaceChildren();
     state.speakers.forEach(speaker => {
       const chip = document.createElement('button');
@@ -1337,6 +1341,7 @@
       chip.dataset.active = String(speaker.id === state.activeSpeakerId);
       chip.setAttribute('aria-pressed', String(speaker.id === state.activeSpeakerId));
       chip.dataset.color = String(speaker.color || 0);
+      chip.dataset.speakerId = speaker.id;
       const dot = document.createElement('span');
       dot.className = 'speaker-dot';
       dot.setAttribute('aria-hidden', 'true');
@@ -1368,6 +1373,25 @@
       el.speakerChips.appendChild(chip);
     });
     if (el.addSpeaker) el.addSpeaker.disabled = state.speakers.length >= SPEAKER_LIMIT;
+    animateSpeakerChips(before);
+  }
+
+  // FLIP：重排后让标签从旧位置滑到新位置，避免瞬间跳变
+  function animateSpeakerChips(before) {
+    if (!before.size || !el.speakerChips) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const chip of el.speakerChips.querySelectorAll('.speaker-chip')) {
+      const previous = before.get(chip.dataset.speakerId);
+      if (!previous || typeof chip.animate !== 'function') continue;
+      const current = chip.getBoundingClientRect();
+      const dx = previous.left - current.left;
+      const dy = previous.top - current.top;
+      if (!dx && !dy) continue;
+      chip.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+        { duration: 240, easing: 'cubic-bezier(0.22, 0.75, 0.25, 1)' },
+      );
+    }
   }
 
   function speakerPrefix() {
@@ -1789,11 +1813,11 @@
       state.isFinalizing = false;
       state.stopRequested = false;
       if (applied) {
-        setPhase('ready', '识别完成，可以生成知识卡片。');
+        setPhase('ready', '识别完成，可以生成知识卡片。', '转写已就绪');
         showToast('会议录音已识别，点击「生成知识卡片」即可。');
         await saveCurrentDocument();
       } else {
-        setPhase('ready', '这段录音没有识别到内容。');
+        setPhase('ready', '这段录音没有识别到内容。', '没有识别到内容');
       }
     } catch (error) {
       state.isFinalizing = false;

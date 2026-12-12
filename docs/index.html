@@ -21,12 +21,12 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <meta name="apple-mobile-web-app-title" content="音传文" />
     <meta name="application-name" content="音传文" />
-    <link rel="stylesheet" href="styles.css?v=20261212-p1e" />
-    <script src="local-card.js?v=20261212-p1e" defer></script>
-    <script src="card-formats.js?v=20261212-p1e" defer></script>
-    <script src="record-store.js?v=20261212-p1e" defer></script>
-    <script src="config.js?v=20261212-p1e" defer></script>
-    <script src="app.js?v=20261212-p1e" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261212-v1-3" />
+    <script src="local-card.js?v=20261212-v1-3" defer></script>
+    <script src="card-formats.js?v=20261212-v1-3" defer></script>
+    <script src="record-store.js?v=20261212-v1-3" defer></script>
+    <script src="config.js?v=20261212-v1-3" defer></script>
+    <script src="app.js?v=20261212-v1-3" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -178,12 +178,32 @@
 
           <div class="mode-switch" id="mode-switch" role="radiogroup" aria-label="录音模式">
             <button class="mode-option" type="button" data-mode="fast" role="radio" aria-checked="true" id="mode-fast">
-              <strong>快速模式</strong>
-              <span>浏览器实时识别，不上传音频</span>
+              <span class="mode-glyph" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                  <rect x="7.6" y="2.5" width="4.8" height="9" rx="2.4" />
+                  <path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" />
+                </svg>
+              </span>
+              <span class="mode-text">
+                <strong>快速模式</strong>
+                <em>边说边出字 · 不上传音频</em>
+              </span>
+              <span class="mode-check" aria-hidden="true"></span>
             </button>
             <button class="mode-option" type="button" data-mode="meeting" role="radio" aria-checked="false" id="mode-meeting">
-              <strong>会议模式</strong>
-              <span>录音上传识别，口音更准、自动分说话人</span>
+              <span class="mode-glyph" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                  <circle cx="7.2" cy="7" r="2.6" />
+                  <path d="M2.8 16.2c0-2.4 2-4.2 4.4-4.2s4.4 1.8 4.4 4.2" />
+                  <circle cx="14" cy="8" r="2.1" />
+                  <path d="M11.6 15.6c0-1.8 1.1-3 2.6-3s2.6 1.2 2.6 3" />
+                </svg>
+              </span>
+              <span class="mode-text">
+                <strong>会议模式<i class="mode-tag">推荐</i></strong>
+                <em>自动分说话人 · 口音更准</em>
+              </span>
+              <span class="mode-check" aria-hidden="true"></span>
             </button>
           </div>
 
@@ -516,7 +536,7 @@
       <div class="footer-meta">
         <span>最长 1 小时 · 每 15 分钟分段</span>
         <span aria-hidden="true">/</span>
-        <span>v1.2</span>
+        <span>v1.3</span>
       </div>
     </footer>
 

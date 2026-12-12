@@ -395,7 +395,7 @@ test('stored documents are packaged as Markdown regardless of the card format', 
 
 test('speaker switching labels the transcript per speaker', () => {
   const instance = app();
-  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {} });
+  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {}, querySelectorAll: () => [] });
   instance.el.addSpeaker = Object.assign(element(), {});
   instance.initSpeakers();
 
@@ -491,6 +491,17 @@ test('overlapping chunks keep the same speaker identity', () => {
   // 重叠区里没出现过的人无法仅凭文本对上号，会分配新编号（已知限制）
   assert.equal(third[0].globalSpeaker, 2);
   assert.equal(capture.tail.some(item => item.speaker === 1), true, '重叠区说话人仍留在锚点里');
+});
+
+test('first chunk keeps segments from the very beginning', () => {
+  const instance = app();
+  const capture = { tail: [], speakerCount: 0 };
+  const first = instance.alignMeetingSpeakers(capture, [
+    { speaker: 0, start: 0, end: 900, text: '开头这句话不能丢' },
+    { speaker: 1, start: 900, end: 2000, text: '第二个人接着说' },
+  ], 0, false);
+  assert.equal(first.length, 2, '第一片没有重叠区，不能丢开头 12 秒');
+  assert.deepEqual(first.map(item => item.globalSpeaker), [0, 1]);
 });
 
 test('long meetings split into extra documents every 20 minutes', () => {
