@@ -19,7 +19,56 @@
   const FORMAT_KEY = 'voice-knowledge-card:format';
   const FORMATS = ['markdown', 'anki', 'zettel'];
 
-  const SCREENS = ['home', 'record', 'minutes', 'card', 'mail', 'storage'];
+  const SCREENS = ['home', 'record', 'docs', 'mail'];
+  // 「文档」是父菜单，下面挂三个视图；旧链接 #card / #minutes / #storage 都映射到这里
+  const DOCS_TABS = [
+    { id: 'minutes', label: '纪要' },
+    { id: 'card', label: '卡片' },
+    { id: 'storage', label: '原文' },
+  ];
+  const DOCS_ALIASES = { minutes: 'minutes', card: 'card', storage: 'storage', docs: 'minutes' };
+
+  function refreshDocsView(name) {
+    if (name === 'minutes') {
+      renderMinutesSources();
+      renderMinutesHistory();
+      renderMinutesPreview(state.minutesRecord);
+    } else if (name === 'card') {
+      renderCardLibrary();
+    } else if (name === 'storage') {
+      renderLibrary();
+    }
+  }
+
+  function setDocsTab(name, options = {}) {
+    const target = DOCS_TABS.some(tab => tab.id === name) ? name : 'minutes';
+    state.docsTab = target;
+    if (typeof document.querySelectorAll === 'function') {
+      for (const view of Array.from(document.querySelectorAll('.docs-view'))) {
+        view.classList.toggle('is-active', view.dataset.docsView === target);
+      }
+      for (const button of Array.from(document.querySelectorAll('.docs-tab'))) {
+        const active = button.dataset.docsTab === target;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-selected', active ? 'true' : 'false');
+        button.tabIndex = active ? 0 : -1;
+      }
+    }
+    if (options.screen !== false && state.screen !== 'docs') setScreen('docs', { scroll: false });
+    refreshDocsView(target);
+    if (options.focus) {
+      const current = document.querySelector(`.docs-tab[data-docs-tab="${target}"]`);
+      if (current && typeof current.focus === 'function') current.focus();
+    }
+    if (options.scroll !== false && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: options.focus ? 'auto' : 'smooth' });
+    }
+    return target;
+  }
+
+  function goToDocs(tab, options = {}) {
+    return setDocsTab(tab, options);
+  }
 
   function setScreen(name, options = {}) {
     if (!SCREENS.includes(name)) return;
@@ -40,11 +89,43 @@
     if (options.scroll !== false) {
       window.scrollTo({ top: 0, behavior: options.focus ? 'auto' : 'smooth' });
     }
-    if (name === 'minutes') {
-      renderMinutesSources();
-      renderMinutesHistory();
-      renderMinutesPreview(state.minutesRecord);
-    }
+    if (name === 'docs') setDocsTab(state.docsTab || 'minutes', { screen: false, scroll: false });
+  }
+
+  function buildDocsTabs() {
+    if (typeof document.querySelectorAll !== 'function' || !document.body) return;
+    if (document.querySelector('.docs-tabbar')) return;
+    const container = document.getElementById('screen-docs');
+    const fallback = document.querySelector('.docs-view');
+    const host = container || (fallback && fallback.parentElement);
+    if (!host) return;
+    const current = state.docsTab || 'minutes';
+    const bar = document.createElement('div');
+    bar.className = 'docs-tabbar';
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', '文档内容');
+    DOCS_TABS.forEach(tab => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'docs-tab';
+      button.dataset.docsTab = tab.id;
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-controls', `screen-${tab.id}`);
+      button.setAttribute('aria-selected', tab.id === current ? 'true' : 'false');
+      button.tabIndex = tab.id === current ? 0 : -1;
+      button.textContent = tab.label;
+      button.addEventListener('click', () => setDocsTab(tab.id));
+      bar.appendChild(button);
+    });
+    bar.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const active = DOCS_TABS.findIndex(tab => tab.id === state.docsTab);
+      const next = DOCS_TABS[(active + step + DOCS_TABS.length) % DOCS_TABS.length];
+      setDocsTab(next.id, { focus: true, scroll: false });
+    });
+    host.insertBefore(bar, host.firstChild);
   }
 
   function initTabs() {
@@ -66,20 +147,27 @@
         }
       });
     });
-    const fromHash = String(window.location.hash || '').replace('#', '');
-    const initial = SCREENS.includes(fromHash)
-      ? fromHash
-      : (document.body.dataset.screen || 'record');
-    setScreen(initial, { scroll: false });
-    document.addEventListener('hashchange', () => {
+    buildDocsTabs();
+    const hash = String(window.location.hash || '').replace('#', '');
+    if (DOCS_ALIASES[hash]) state.docsTab = DOCS_ALIASES[hash];
+    let initial = document.body.dataset.screen || 'record';
+    if (SCREENS.includes(hash)) initial = hash;
+    else if (DOCS_ALIASES[hash]) initial = 'docs';
+    setScreen(SCREENS.includes(initial) ? initial : 'record', { scroll: false });
+    // hashchange 只派发到 window，监听 document 收不到
+    window.addEventListener('hashchange', () => {
       const next = String(window.location.hash || '').replace('#', '');
+      if (DOCS_ALIASES[next]) {
+        setDocsTab(DOCS_ALIASES[next]);
+        return;
+      }
       if (SCREENS.includes(next)) setScreen(next);
     });
   }
 
   function updateTabBadges() {
     if (typeof document.getElementById !== 'function') return;
-    const storageBadge = document.getElementById('tab-storage-badge');
+    const storageBadge = document.getElementById('tab-docs-badge');
     if (storageBadge && el.libraryCount) {
       storageBadge.textContent = el.libraryCount.textContent.replace(/\s+/g, '');
     }
@@ -160,6 +248,7 @@
     selectedCards: new Set(),
     selectedDocs: new Set(),
     selectedMinutesSources: new Set(),
+    docsTab: 'minutes',
     minutesBusy: false,
     activeMinutesId: null,
     minutesRecord: null,
@@ -2043,7 +2132,8 @@
   function renderCardLibrary() {
     if (!el.cardList || !state.cardStore) return;
     const items = state.cardStore.list();
-    if (el.cardCount) el.cardCount.textContent = `${items.length} / ${Records.MAX_RECORDS}`;
+    const cardLimit = Records && Records.limitOf ? Records.limitOf('cards').max : 10;
+    if (el.cardCount) el.cardCount.textContent = `${items.length} / ${cardLimit}`;
     el.cardList.replaceChildren();
     if (!items.length) {
       const empty = document.createElement('li');
@@ -2112,7 +2202,7 @@
     state.lastGeneratedTranscript = '';
     state.isDirty = false;
     renderCard();
-    setScreen('card');
+    goToDocs('card');
   }
 
   function commitGeneratedCard(card, markdown, options = {}) {
@@ -2129,7 +2219,7 @@
     if (el.cardResult) el.cardResult.classList.remove('is-stale');
     if (state.canRecord) hideBrowserNote();
     renderCard();
-    if (state.screen === 'home' || state.screen === 'record') setScreen('card');
+    if (state.screen === 'home' || state.screen === 'record') goToDocs('card');
     setPhase(
       'ready',
       notice ||
@@ -2916,7 +3006,7 @@
     if (el.copyMail) el.copyMail.addEventListener('click', copyMailDraft);
     if (el.mailRetry) el.mailRetry.addEventListener('click', retryConfigSoon);
     if (el.homeGoRecord) el.homeGoRecord.addEventListener('click', () => setScreen('record'));
-    if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => setScreen('card'));
+    if (el.homeGoCard) el.homeGoCard.addEventListener('click', () => goToDocs('card'));
     if (el.modeFast) el.modeFast.addEventListener('click', () => { if (!state.isRecording) setRecordingMode('fast'); });
     if (el.modeMeeting) el.modeMeeting.addEventListener('click', () => { if (!state.isRecording) setRecordingMode('meeting'); });
     if (el.addSpeaker) el.addSpeaker.addEventListener('click', addSpeaker);

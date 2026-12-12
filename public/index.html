@@ -21,13 +21,13 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <meta name="apple-mobile-web-app-title" content="音传文" />
     <meta name="application-name" content="音传文" />
-    <link rel="stylesheet" href="styles.css?v=20261212-v1-4" />
-    <script src="local-card.js?v=20261212-v1-4" defer></script>
-    <script src="local-minutes.js?v=20261212-v1-4" defer></script>
-    <script src="card-formats.js?v=20261212-v1-4" defer></script>
-    <script src="record-store.js?v=20261212-v1-4" defer></script>
-    <script src="config.js?v=20261212-v1-4" defer></script>
-    <script src="app.js?v=20261212-v1-4" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261212-v1-5" />
+    <script src="local-card.js?v=20261212-v1-5" defer></script>
+    <script src="local-minutes.js?v=20261212-v1-5" defer></script>
+    <script src="card-formats.js?v=20261212-v1-5" defer></script>
+    <script src="record-store.js?v=20261212-v1-5" defer></script>
+    <script src="config.js?v=20261212-v1-5" defer></script>
+    <script src="app.js?v=20261212-v1-5" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -65,19 +65,13 @@
         </svg>
         <span>录音</span>
       </button>
-      <button class="app-tab" id="tab-minutes" type="button" role="tab" aria-selected="false" aria-controls="screen-minutes" data-screen="minutes" tabindex="-1">
+      <button class="app-tab" id="tab-docs" type="button" role="tab" aria-selected="false" aria-controls="screen-docs" data-screen="docs" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
-          <path d="M9 9h6M9 13h6M9 17h4" />
+          <path d="M4 6.5c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z" />
+          <path d="M4 6.5v11c0 1.7 3.6 3 8 3s8-1.3 8-3v-11M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
         </svg>
-        <span>纪要</span>
-      </button>
-      <button class="app-tab" id="tab-card" type="button" role="tab" aria-selected="false" aria-controls="screen-card" data-screen="card" tabindex="-1">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="4" y="4" width="16" height="16" rx="3" />
-          <path d="M8 9h8M8 13h6M8 17h4" />
-        </svg>
-        <span>卡片</span>
+        <span>文档</span>
+        <em class="app-tab-badge" id="tab-docs-badge">0/20</em>
       </button>
       <button class="app-tab" id="tab-mail" type="button" role="tab" aria-selected="false" aria-controls="screen-mail" data-screen="mail" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -86,14 +80,6 @@
         </svg>
         <span>邮件</span>
         <em class="app-tab-dot" id="tab-mail-dot" hidden></em>
-      </button>
-      <button class="app-tab" id="tab-storage" type="button" role="tab" aria-selected="false" aria-controls="screen-storage" data-screen="storage" tabindex="-1">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M4 7.5c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z" />
-          <path d="M4 7.5v9c0 1.7 3.6 3 8 3s8-1.3 8-3v-9M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
-        </svg>
-        <span>文档</span>
-        <em class="app-tab-badge" id="tab-storage-badge">0/5</em>
       </button>
     </nav>
 
@@ -231,7 +217,7 @@
             </button>
           </div>
           <p class="recording-hint">
-            最长录制 4 小时。会议模式每 20 分钟自动存成一条文档，相邻文档有 12 秒重叠用于对齐说话人；长会议结束后可在「纪要」菜单把它们合并成一份完整纪要。
+            最长录制 4 小时。会议模式每 20 分钟自动存成一条文档，相邻文档有 12 秒重叠用于对齐说话人；长会议结束后可在「文档 › 纪要」里把它们合并成一份完整纪要。
           </p>
 
           <div class="browser-note" id="browser-note" role="alert" hidden></div>
@@ -287,8 +273,8 @@
           </div>
         </section>
 
-        <div class="right-stack">
-          <section class="panel minutes-panel screen" id="screen-minutes" data-screen="minutes" role="tabpanel" aria-labelledby="minutes-heading">
+        <div class="right-stack" id="screen-docs">
+          <section class="panel minutes-panel docs-view" id="screen-minutes" data-docs-view="minutes" role="tabpanel" aria-labelledby="minutes-heading">
             <div class="panel-heading">
               <div class="heading-lockup">
                 <span class="section-index">02</span>
@@ -345,7 +331,7 @@
             </div>
           </section>
 
-          <section class="panel card-panel screen" id="screen-card" data-screen="card" role="tabpanel" aria-labelledby="card-heading">
+          <section class="panel card-panel docs-view" id="screen-card" data-docs-view="card" role="tabpanel" aria-labelledby="card-heading">
             <div class="panel-heading">
               <div class="heading-lockup">
                 <span class="section-index">03</span>
@@ -445,7 +431,7 @@
           <section class="panel mail-panel screen" id="screen-mail" data-screen="mail" role="tabpanel" aria-labelledby="mail-heading">
             <div class="panel-heading">
               <div class="heading-lockup">
-                <span class="section-index">04</span>
+                <span class="section-index">05</span>
                 <div>
                   <h2 id="mail-heading">发送到邮箱</h2>
                   <p>正文看卡片，附件进知识库</p>
@@ -491,35 +477,34 @@
               </div>
             </form>
           </section>
+          <section class="panel library-panel docs-view" id="screen-storage" data-docs-view="storage" role="tabpanel" aria-labelledby="library-title">
+            <div class="panel-heading">
+              <div class="heading-lockup"><span class="section-index">04</span><div>
+                <h2 id="library-title">原文</h2>
+                <p>只保存转写原文，最多 20 份</p>
+              </div></div>
+              <span class="panel-badge" id="library-count">0 / 20</span>
+            </div>
+            <p class="field-help">转写文档保存在当前设备的浏览器里，刷新后仍可查看。清理浏览器数据会删除这些记录。</p>
+            <p id="storage-feedback" class="field-help" role="status" aria-live="polite"></p>
+            <div class="library-actions">
+              <button class="button button-primary" id="new-document" type="button">新建文档</button>
+              <button class="button button-small" id="save-document" type="button">保存转写文档</button>
+              <button class="text-button" id="clear-library" type="button" disabled>清空文档</button>
+              <button class="button button-small" id="resolve-capacity" type="button" hidden>处理已满空间，保存新内容</button>
+            </div>
+            <p class="field-help">勾选一份即可单发，多份一起打包发送；每份文档会转成一个 Markdown 附件。</p>
+            <div class="library-toolbar">
+              <p class="library-selected" id="doc-selected">已选 0 份</p>
+              <div class="library-toolbar-actions">
+                <button class="text-button" id="select-all-docs" type="button" aria-pressed="false">全选</button>
+                <button class="button button-small button-send-inline" id="send-docs" type="button" disabled>发送邮件</button>
+              </div>
+            </div>
+            <ol class="library-list" id="library-list" aria-label="已保存记录"></ol>
+          </section>
         </div>
       </div>
-
-      <section class="panel library-panel screen" id="screen-storage" data-screen="storage" role="tabpanel" aria-labelledby="library-title">
-        <div class="panel-heading">
-          <div class="heading-lockup"><span class="section-index">05</span><div>
-            <h2 id="library-title">我的文档</h2>
-            <p>只保存转写文档，最多 20 份；纪要和卡片各有独立菜单</p>
-          </div></div>
-          <span class="panel-badge" id="library-count">0 / 20</span>
-        </div>
-        <p class="field-help">转写文档保存在当前设备的浏览器里，刷新后仍可查看。清理浏览器数据会删除这些记录。</p>
-        <p id="storage-feedback" class="field-help" role="status" aria-live="polite"></p>
-        <div class="library-actions">
-          <button class="button button-primary" id="new-document" type="button">新建文档</button>
-          <button class="button button-small" id="save-document" type="button">保存转写文档</button>
-          <button class="text-button" id="clear-library" type="button" disabled>清空文档</button>
-          <button class="button button-small" id="resolve-capacity" type="button" hidden>处理已满空间，保存新内容</button>
-        </div>
-        <p class="field-help">勾选一份即可单发，多份一起打包发送；每份文档会转成一个 Markdown 附件。</p>
-        <div class="library-toolbar">
-          <p class="library-selected" id="doc-selected">已选 0 份</p>
-          <div class="library-toolbar-actions">
-            <button class="text-button" id="select-all-docs" type="button" aria-pressed="false">全选</button>
-            <button class="button button-small button-send-inline" id="send-docs" type="button" disabled>发送邮件</button>
-          </div>
-        </div>
-        <ol class="library-list" id="library-list" aria-label="已保存记录"></ol>
-      </section>
 
       <section class="principles" data-screen="home" aria-labelledby="principles-heading">
         <div class="principles-heading">
@@ -601,7 +586,7 @@
       <div class="footer-meta">
         <span>最长 4 小时 · 每 15 分钟分段</span>
         <span aria-hidden="true">/</span>
-        <span>v1.4</span>
+        <span>v1.5</span>
       </div>
     </footer>
 

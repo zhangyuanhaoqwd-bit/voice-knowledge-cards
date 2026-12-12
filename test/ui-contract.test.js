@@ -136,17 +136,24 @@ test('the privacy and compatibility limitations are stated on the page', () => {
   assert.match(html, /AI 与邮件/);
 });
 
-test('the app shell exposes six menu tabs bound to six screens', () => {
+test('the app shell exposes four top-level menu tabs', () => {
   assert.match(html, /role="tablist"/);
   const tabs = Array.from(html.matchAll(/<button[^>]*class="app-tab[^"]*"[^>]*>/g), (m) => m[0]);
-  assert.equal(tabs.length, 6, '应有首页、录音、纪要、卡片、邮件、存储六个菜单项');
-  const screens = ['home', 'record', 'minutes', 'card', 'mail', 'storage'];
-  for (const name of screens) {
+  assert.equal(tabs.length, 4, '应有首页、录音、文档、邮件四个菜单项');
+  for (const name of ['home', 'record', 'docs', 'mail']) {
     const tab = tabs.find((tag) => tag.includes(`data-screen="${name}"`));
     assert.ok(tab, `缺少 ${name} 菜单`);
-    assert.match(tab, new RegExp(`aria-controls="screen-${name}"`));
-    assert.match(html, new RegExp(`id="screen-${name}"[^>]*role="tabpanel"`));
   }
+  assert.match(html, /id="screen-docs"/);
   assert.match(html, /<body data-screen="home">/);
   assert.match(html, /id="home-go-record"/);
+});
+
+test('minutes, cards and transcripts live under the documents menu', () => {
+  for (const view of ['minutes', 'card', 'storage']) {
+    assert.match(html, new RegExp(`id="screen-${view}"[^>]*data-docs-view="${view}"`), `${view} 应是文档父菜单下的视图`);
+  }
+  assert.equal((html.match(/class="[^"]*docs-view[^"]*"/g) || []).length, 3, '文档下应有三个视图');
+  assert.match(html, /<h2 id="library-title">原文<\/h2>/, '原文档菜单改名为原文');
+  assert.doesNotMatch(html, /<span>纪<\/span>|<span>卡片<\/span>|<span>原文<\/span>/, '纪要/卡片/原文 不应出现在顶层菜单');
 });

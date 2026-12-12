@@ -2006,6 +2006,7 @@ input[type="email"] {
 
 /* Local record library */
 .library-panel { width: min(var(--page-width), calc(100% - 48px)); margin: 22px auto 0; }
+body[data-screen="docs"] .library-panel { width: 100%; margin: 0; }
 .library-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .library-list { list-style: none; display: grid; gap: 12px; margin-top: 20px; }
 .library-entry { padding: 18px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-soft); min-width: 0; }
@@ -2061,13 +2062,16 @@ input[type="email"] {
 @media print { .library-panel, #capacity-dialog { display: none !important; } }
 
 /* ============================================================
-   App shell：四个菜单界面（录音 / 卡片 / 邮件 / 存储）
+   App shell：四个顶层菜单（首页 / 录音 / 文档 / 邮件）
+   「文档」下挂 纪要 / 卡片 / 原文 三个视图
    ============================================================ */
 
 body:not([data-screen="record"]) #screen-record,
-body:not([data-screen="card"]) #screen-card,
-body:not([data-screen="mail"]) #screen-mail,
-body:not([data-screen="storage"]) #screen-storage { display: none; }
+body:not([data-screen="mail"]) #screen-mail { display: none; }
+
+body:not([data-screen="docs"]) .docs-view,
+body:not([data-screen="docs"]) .docs-tabbar,
+body[data-screen="docs"] .docs-view:not(.is-active) { display: none; }
 
 body:not([data-screen="home"]) .hero,
 body:not([data-screen="home"]) .principles,
@@ -2081,7 +2085,44 @@ body[data-screen] .workspace {
   gap: 20px;
 }
 
-.screen { animation: screen-in 240ms ease both; }
+.screen,
+.docs-view.is-active { animation: screen-in 240ms ease both; }
+
+.docs-tabbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 16px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(247, 242, 232, 0.9), rgba(235, 228, 214, 0.75));
+}
+
+.docs-tab {
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 13px/1.4 var(--font-sans);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.docs-tab:hover { background: rgba(255, 255, 255, 0.55); }
+
+.docs-tab.is-active {
+  background: #fff;
+  border-color: rgba(47, 107, 78, 0.24);
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgba(29, 43, 35, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docs-view.is-active { animation: none; }
+  .docs-tab { transition: none; }
+}
 
 @keyframes screen-in {
   from { opacity: 0; transform: translateY(8px); }
@@ -2095,7 +2136,7 @@ body[data-screen] .workspace {
   left: 0;
   z-index: 60;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: rgba(250, 248, 243, .96);
