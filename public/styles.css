@@ -773,11 +773,18 @@ ul {
 /* ---------- Controls ---------- */
 
 .record-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 12px;
   margin-top: 16px;
 }
+
+.record-actions .button {
+  flex: 0 1 200px;
+  min-width: 150px;
+}
+
 
 .button {
   display: inline-flex;
@@ -1009,8 +1016,27 @@ input[type="email"][aria-invalid="true"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 14px;
 }
+
+.generate-actions { display: flex; align-items: center; gap: 10px; }
+
+.generate-format {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.generate-format .input-label { margin: 0; }
+.generate-format .field-help { margin: 0; flex: 1 1 220px; }
 
 .text-button {
   border: 0;
@@ -2286,6 +2312,7 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
   .recorder-panel > .panel-heading { order: 0; }
   .recorder-panel > .record-actions { order: 1; }
   .recorder-panel > .record-stage { order: 2; margin-top: 14px; min-height: 232px; }
+  .recorder-panel > .record-hint { order: 3; }
   .recorder-panel > .recording-hint { order: 3; }
   .recorder-panel > .browser-note { order: 4; }
   .recorder-panel > .transcript-block { order: 5; }
@@ -2554,8 +2581,8 @@ body { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
   font-size: 13px;
 }
 
-/* 录制提示 */
-.record-hint { margin: 10px 0 4px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+/* 录制提示（按钮下方一行，居中） */
+.record-hint { margin: 12px auto 4px; max-width: 520px; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.7; }
 .record-hint.is-warning { color: #9a5a1c; }
 
 /* ---- 发言人标记（多人对话） ---- */

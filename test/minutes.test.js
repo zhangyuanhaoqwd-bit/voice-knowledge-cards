@@ -31,6 +31,19 @@ test('local minutes keep topics, decisions and todos with speaker owners', () =>
   assert.equal(minutes.todos.some(item => item.task.includes('我们的决定')), false, '决议不应重复计为待办');
 });
 
+test('a named owner in one line becomes the todo owner and titles avoid time phrases', () => {
+  const transcript = [
+    '张三：今天讨论录制页改版，把生成卡片拆成生成纪要和生成卡片两个按钮。',
+    '李四：卡片格式下拉放到生成卡片下面，只有生成卡片时才用。',
+    '张三：决定这么做，李四负责本周改完，下周三之前上线。',
+  ].join('\n');
+  const minutes = minutesLocal.buildLocalMinutes({ transcript });
+  assert.equal(minutes.title, '今天讨论录制页改版');
+  assert.equal(minutes.todos.length, 1);
+  assert.equal(minutes.todos[0].owner, '李四');
+  assert.equal(minutes.todos[0].due, '下周三之前');
+});
+
 test('minutes markdown always appends the untouched transcript', () => {
   const minutes = minutesLocal.buildLocalMinutes({ transcript: TRANSCRIPT });
   const markdown = minutesLocal.buildMinutesMarkdown({

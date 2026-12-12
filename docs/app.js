@@ -341,6 +341,7 @@
       'char-count',
       'clear-btn',
       'generate-btn',
+      'generate-minutes-btn',
       'card-badge',
       'card-empty',
       'card-result',
@@ -469,7 +470,7 @@
   }
 
   function updateButtons() {
-    const busy = state.isStarting || state.isGenerating || state.isSending || state.isFinalizing;
+    const busy = state.isStarting || state.isGenerating || state.isSending || state.isFinalizing || state.minutesBusy;
     const transcript = el.transcript ? el.transcript.value.trim() : '';
     const hasText = Boolean(transcript);
 
@@ -489,6 +490,9 @@
     }
     if (el.generateBtn) {
       el.generateBtn.disabled = busy || state.isRecording || !hasText;
+    }
+    if (el.generateMinutesBtn) {
+      el.generateMinutesBtn.disabled = busy || state.isRecording || !hasText;
     }
     if (el.regenBtn) {
       el.regenBtn.disabled = busy || state.isRecording || !hasText;
@@ -2997,6 +3001,7 @@
     el.startBtn.addEventListener('click', startRecording);
     el.stopBtn.addEventListener('click', () => stopRecording({ auto: false }));
     el.generateBtn.addEventListener('click', () => generateCard({ automatic: false }));
+    if (el.generateMinutesBtn) el.generateMinutesBtn.addEventListener('click', generateMinutesFromCurrent);
     el.regenBtn.addEventListener('click', () => generateCard({ automatic: false }));
     el.transcript.addEventListener('input', handleTranscriptInput);
     el.clearBtn.addEventListener('click', handleClear);
@@ -3473,20 +3478,30 @@
     };
   }
 
-  async function generateMinutesFromSelection() {
-    if (state.minutesBusy) return;
-    const bundle = selectedMinutesBundle();
-    if (!bundle || !bundle.transcript.trim()) {
-      minutesFeedback('请先勾选要整理的转写。', { error: true });
-      return;
+  function currentTranscriptBundle() {
+    const transcript = el.transcript ? el.transcript.value.trim() : '';
+    if (!transcript) return null;
+    const speakers = new Set();
+    for (const match of transcript.matchAll(/^([^：:\n]{1,12})[：:]/gm)) {
+      const name = match[1].trim();
+      if (name) speakers.add(name);
     }
+    return {
+      transcript,
+      sources: [{ id: '__current__', name: '当前转写' }],
+      recordedAt: state.recordedAt || new Date().toISOString(),
+      durationSeconds: state.durationSeconds || 0,
+      speakers: Array.from(speakers).slice(0, 8),
+    };
+  }
+
+  /** 生成并保存纪要；返回 { record, stored, notice } 或 null（失败时已提示）。 */
+  async function buildMinutesRecord(bundle, notify = () => {}) {
+    if (!bundle || !bundle.transcript.trim()) return null;
     if (bundle.transcript.length > MINUTES_MAX_INPUT) {
-      minutesFeedback('内容超过 20 万字，请分批生成纪要。', { error: true });
-      return;
+      notify('内容超过 20 万字，请分批生成纪要。', { error: true });
+      return null;
     }
-    state.minutesBusy = true;
-    updateMinutesButtons();
-    minutesFeedback('正在整理纪要：长会议大约需要 1 分钟，整理期间请勿关闭页面。');
     const meta = minutesMeta(bundle);
     let minutes = null;
     let engine = 'local';
@@ -3525,10 +3540,8 @@
 
     if (!minutes) {
       if (!window.VoiceMinutesLocal) {
-        state.minutesBusy = false;
-        updateMinutesButtons();
-        minutesFeedback('纪要组件加载失败，请刷新页面后重试。', { error: true });
-        return;
+        notify('纪要组件加载失败，请刷新页面后重试。', { error: true });
+        return null;
       }
       minutes = window.VoiceMinutesLocal.buildLocalMinutes({ transcript: bundle.transcript, speakers: meta.speakers });
       engine = 'local';
@@ -3554,33 +3567,81 @@
       recordedAtLabel: meta.recordedAtLabel,
       durationSeconds: meta.durationSeconds,
       speakers: meta.speakers,
-      sources: bundle.sources.map(source => source.name),
+      sources: (bundle.sources || []).map(source => source.name),
     };
 
     let stored = false;
     try {
       stored = state.minutesStore ? state.minutesStore.put(record) : false;
     } catch (error) {
-      state.minutesBusy = false;
-      updateMinutesButtons();
-      minutesFeedback(`纪要已生成，但保存失败：${error.message}`, { error: true });
-      renderMinutesPreview(record);
+      notify(`纪要已生成，但保存失败：${error.message}`, { error: true });
+      return { record, stored: false, notice: '' };
+    }
+    return { record, stored, notice };
+  }
+
+  async function generateMinutesFromSelection() {
+    if (state.minutesBusy) return;
+    const bundle = selectedMinutesBundle();
+    if (!bundle || !bundle.transcript.trim()) {
+      minutesFeedback('请先勾选要整理的转写。', { error: true });
       return;
     }
-
+    state.minutesBusy = true;
+    updateMinutesButtons();
+    minutesFeedback('正在整理纪要：长会议大约需要 1 分钟，整理期间请勿关闭页面。');
+    const result = await buildMinutesRecord(bundle, minutesFeedback);
     state.minutesBusy = false;
+    updateMinutesButtons();
+    if (!result) {
+      if (!el.minutesFeedback || !el.minutesFeedback.textContent) minutesFeedback('纪要整理失败，请稍后重试。', { error: true });
+      return;
+    }
+    const { record, stored, notice } = result;
     state.activeMinutesId = record.id;
     renderMinutesPreview(record);
     renderMinutesHistory();
     updateMinutesButtons();
-    minutesFeedback(
-      stored
-        ? (notice || `纪要已生成：${minutes.topics.length} 个议题、${minutes.todos.length} 项待办，完整转写已附在末尾。`)
-        : '纪要已生成，但「我的纪要」已满 5 份，请先删除一份再保存。',
-      { error: !stored },
-    );
+    const summary = `纪要已生成：${(record.minutes.topics || []).length} 个议题、${(record.minutes.todos || []).length} 项待办，完整转写已附在末尾。`;
+    minutesFeedback(stored ? (notice || summary) : '纪要已生成，但「我的纪要」已满 5 份，请先删除一份再保存。', { error: !stored });
     if (stored) showToast('会议纪要已生成，完整转写已附在文末。');
     if (el.minutesPreview) el.minutesPreview.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  /** 录音页「生成纪要」：用当前转写直接生成，完成后跳到「文档 › 纪要」。 */
+  async function generateMinutesFromCurrent() {
+    if (state.minutesBusy) return;
+    const bundle = currentTranscriptBundle();
+    if (!bundle) {
+      setPhase('error', '没有可整理的转写内容。请先录制，或手动输入文字后再试。');
+      if (el.transcript) el.transcript.focus();
+      return;
+    }
+    if (!window.VoiceMinutesLocal) {
+      showToast('纪要组件加载失败，请刷新页面后重试。', { error: true });
+      return;
+    }
+    state.minutesBusy = true;
+    updateButtons();
+    updateMinutesButtons();
+    showToast('正在整理纪要：长会议大约需要 1 分钟，请勿关闭页面。', { duration: 4000 });
+    const result = await buildMinutesRecord(bundle, (message, options) => showToast(message, options));
+    state.minutesBusy = false;
+    updateButtons();
+    updateMinutesButtons();
+    if (!result) {
+      showToast('纪要整理失败，请稍后重试。转写仍保留在页面上。', { error: true, duration: 5200 });
+      return;
+    }
+    const { record, stored, notice } = result;
+    state.activeMinutesId = record.id;
+    renderMinutesPreview(record);
+    renderMinutesHistory();
+    goToDocs('minutes');
+    showToast(stored
+      ? (notice || '会议纪要已生成，完整转写已附在文末。')
+      : '纪要已生成，但「我的纪要」已满，请先删除一份。',
+    { error: !stored });
   }
 
   function initMinutes() {

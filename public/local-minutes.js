@@ -17,7 +17,8 @@
 
   const FILLER_HEAD = /^(?:嗯+|呃+|额+|啊+|哦+|那个|这个|就是说|就是|然后呢|然后|好的|好|对|是的|所以呢|所以|其实|基本上|怎么说呢|我想说|我想讲)[，,、。.!！?？\s]*/;
   const DECISION_PATTERN = /(决定|确定|定了|就按|就这个|拍板|结论|通过|同意|一致认为|最终|那就这么|就这么)/;
-  const TODO_PATTERN = /(待办|我负责|我来|我去|你负责|你去|需要.{0,8}(做|改|补|写|排|确认|联系|准备|整理|上线|处理)|安排|跟进|落实|排期)/;
+  const TODO_PATTERN = /(待办|我负责|我来|我去|你负责|你去|[\u4e00-\u9fa5]{2,3}负责|需要.{0,8}(做|改|补|写|排|确认|联系|准备|整理|上线|处理)|安排|跟进|落实|排期)/;
+  const TIME_HEAD = /^(下周|本周|这周|明天|后天|月底|本月|[0-9０-９]+\s*个?\s*(天|周))/;
   const NOISE = /(本文介绍|这段音频|这段录音|总结一下|以上就是|总的来说|总之|希望对你有帮助)/;
   const TOPIC_HINT = /(问题|方案|进度|计划|预算|上线|发布|需求|风险|指标|架构|接口|数据|客户|版本|排期|灰度|登录|性能|流程|成本|招人|设计|测试|故障|评审|复盘|目标|合同|价格|客服|运维|监控)/;
   const ACTION_HEAD = /^(我|你|他|她|我们|你们|他们).{0,4}(来|去|负责|需要|跟|排|改|做)/;
@@ -113,19 +114,23 @@
   function headingOf(sentences) {
     let best = null;
     let bestScore = -Infinity;
-    for (const item of sentences) {
+    sentences.forEach((item, index) => {
       const phrase = shortPhrase(item.text);
       const size = charCount(phrase);
-      if (size < 5) continue;
+      if (size < 5) return;
       let score = 0;
       if (TOPIC_HINT.test(phrase)) score += 3;
       if (size >= 12 && size <= 18) score += 2;
       else if (size >= 6) score += 1;
+      // 会议第一句通常是主题概括，略微优先
+      if (index === 0) score += 1.5;
       if (ACTION_HEAD.test(phrase)) score -= 4;
-      if (TODO_PATTERN.test(phrase)) score -= 2;
+      if (TODO_PATTERN.test(phrase)) score -= 5;
+      if (DECISION_PATTERN.test(phrase)) score -= 2;
+      if (TIME_HEAD.test(phrase)) score -= 8;
       if (/[？?]$/.test(item.text)) score -= 1;
       if (score > bestScore) { bestScore = score; best = phrase; }
-    }
+    });
     return best || shortPhrase(sentences[0].text) || '讨论';
   }
 
@@ -185,10 +190,11 @@
         if (decisions.length < MAX_DECISIONS) decisions.push(clean);
       }
       const isDecision = DECISION_PATTERN.test(clean);
-      const hasAction = /(我负责|我来|我去|你负责|你去|待办|安排|跟进|落实)/.test(clean);
+      const hasAction = /(我负责|我来|我去|你负责|你去|[\u4e00-\u9fa5]{2,3}负责|待办|安排|跟进|落实)/.test(clean);
       if (TODO_PATTERN.test(clean) && !(isDecision && !hasAction) && !todos.some(item => squeeze(item.task) === squeeze(clean))) {
         if (todos.length < MAX_TODOS) {
-          todos.push({ owner: sentence.speaker || '', task: clean, due: findDue(clean) });
+          const named = clean.match(/([\u4e00-\u9fa5]{2,3})负责/);
+          todos.push({ owner: named ? named[1] : (sentence.speaker || ''), task: clean, due: findDue(clean) });
         }
       }
     }

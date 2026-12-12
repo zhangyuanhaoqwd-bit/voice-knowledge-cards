@@ -1,6 +1,6 @@
 {
   "name": "voice-knowledge-cards",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "音传文：浏览器录音转写、AI 整理、邮件投递 Markdown 知识卡片",
   "main": "server.js",

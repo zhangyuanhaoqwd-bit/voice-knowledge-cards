@@ -21,13 +21,13 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
     <meta name="apple-mobile-web-app-title" content="音传文" />
     <meta name="application-name" content="音传文" />
-    <link rel="stylesheet" href="styles.css?v=20261212-v1-5" />
-    <script src="local-card.js?v=20261212-v1-5" defer></script>
-    <script src="local-minutes.js?v=20261212-v1-5" defer></script>
-    <script src="card-formats.js?v=20261212-v1-5" defer></script>
-    <script src="record-store.js?v=20261212-v1-5" defer></script>
-    <script src="config.js?v=20261212-v1-5" defer></script>
-    <script src="app.js?v=20261212-v1-5" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261212-v1-6" />
+    <script src="local-card.js?v=20261212-v1-6" defer></script>
+    <script src="local-minutes.js?v=20261212-v1-6" defer></script>
+    <script src="card-formats.js?v=20261212-v1-6" defer></script>
+    <script src="record-store.js?v=20261212-v1-6" defer></script>
+    <script src="config.js?v=20261212-v1-6" defer></script>
+    <script src="app.js?v=20261212-v1-6" defer></script>
   </head>
   <body data-screen="home">
     <a class="skip-link" href="#main">跳到主要内容</a>
@@ -208,7 +208,6 @@
               </span>
               开始录制
             </button>
-            <p class="field-help record-hint" id="record-hint">录制期间会保持屏幕常亮。手机锁屏或切到其他 App 会中断语音识别（浏览器限制），已转写的内容会保留。</p>
             <button class="button button-stop" id="stop-btn" type="button" disabled>
               <span class="button-icon" aria-hidden="true">
                 <svg viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1.5" /></svg>
@@ -216,6 +215,7 @@
               结束录制
             </button>
           </div>
+          <p class="field-help record-hint" id="record-hint">录制期间会保持屏幕常亮。手机锁屏或切到其他 App 会中断语音识别（浏览器限制），已转写的内容会保留。</p>
           <p class="recording-hint">
             最长录制 4 小时。会议模式每 20 分钟自动存成一条文档，相邻文档有 12 秒重叠用于对齐说话人；长会议结束后可在「文档 › 纪要」里把它们合并成一份完整纪要。
           </p>
@@ -255,6 +255,13 @@
             <p class="field-help" id="transcript-help">
               转录内容可以直接修改；修改后点击“重新整理”即可更新卡片。
             </p>
+            <div class="transcript-tools">
+              <button class="text-button" id="clear-btn" type="button" disabled>清空文字</button>
+              <div class="generate-actions">
+                <button class="button button-quiet" id="generate-minutes-btn" type="button" disabled>生成纪要</button>
+                <button class="button button-quiet" id="generate-btn" type="button" disabled>生成卡片</button>
+              </div>
+            </div>
             <div class="generate-format">
               <label class="input-label" for="card-format">卡片格式</label>
               <select id="card-format" class="export-select">
@@ -262,13 +269,7 @@
                 <option value="anki">Anki 卡片（TSV）</option>
                 <option value="zettel">Zettelkasten 笔记</option>
               </select>
-              <p class="field-help">格式在生成卡片时确定，生成后不可更改。</p>
-            </div>
-            <div class="transcript-tools">
-              <button class="text-button" id="clear-btn" type="button" disabled>清空文字</button>
-              <button class="button button-quiet" id="generate-btn" type="button" disabled>
-                生成知识卡片
-              </button>
+              <p class="field-help">只在「生成卡片」时使用；生成后不可更改。</p>
             </div>
           </div>
         </section>
@@ -586,7 +587,7 @@
       <div class="footer-meta">
         <span>最长 4 小时 · 每 15 分钟分段</span>
         <span aria-hidden="true">/</span>
-        <span>v1.5</span>
+        <span>v1.6</span>
       </div>
     </footer>
 

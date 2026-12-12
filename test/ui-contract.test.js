@@ -25,7 +25,11 @@ test('the page exposes the required recording, card, and email flows', () => {
   assert.match(html, /<title>音传文/);
   assert.match(html, /开始录制/);
   assert.match(html, /结束录制/);
-  assert.match(html, /生成知识卡片/);
+  assert.match(html, /id="generate-minutes-btn"[^>]*>生成纪要</);
+  assert.match(html, /id="generate-btn"[^>]*>生成卡片</);
+  assert.match(html, /<select id="card-format"/);
+  assert.match(html, /Anki 卡片（TSV）/);
+  assert.match(html, /Zettelkasten 笔记/);
   assert.match(html, /发送到邮箱/);
   assert.match(html, /type="email"/);
   assert.match(html, /novalidate/);
