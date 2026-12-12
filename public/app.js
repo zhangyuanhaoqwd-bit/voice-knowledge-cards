@@ -170,6 +170,8 @@
     activeSpeakerId: null,
     speakerPendingPrefix: true,
     speakerCount: 0,
+    dragState: null,
+    suppressChipClick: false,
     isFinalizing: false,
     stopRequested: false,
     recognition: null,
@@ -801,11 +803,11 @@
   }
 
 
-  const SPEAKER_LIMIT = 4;
-  const SPEAKER_COLORS = ['#2f6b4e', '#b4761f', '#3f6ea8', '#7a4b9e'];
+  const SPEAKER_LIMIT = 6;
+  const SPEAKER_COLORS = ['#2f6b4e', '#b4761f', '#3f6ea8', '#7a4b9e', '#b3564f', '#2f7f83'];
 
   function initSpeakers() {
-    state.speakers = [{ id: 's1', name: '说话人1', color: SPEAKER_COLORS[0] }];
+    state.speakers = [{ id: 's1', name: '说话人1', color: 0 }];
     state.activeSpeakerId = 's1';
     state.speakerPendingPrefix = true;
     state.speakerCount = 1;
@@ -830,9 +832,71 @@
     }
     state.speakerCount += 1;
     const id = `s${state.speakerCount}`;
-    const color = SPEAKER_COLORS[state.speakers.length % SPEAKER_COLORS.length];
-    state.speakers.push({ id, name: `说话人${state.speakers.length + 1}`, color });
+    const color = state.speakerCount - 1;
+    state.speakers.push({ id, name: `说话人${state.speakers.length + 1}`, color: color % SPEAKER_COLORS.length });
     setActiveSpeaker(id);
+  }
+
+  function moveSpeaker(fromId, toIndex) {
+    const from = state.speakers.findIndex(speaker => speaker.id === fromId);
+    if (from < 0) return false;
+    const target = Math.max(0, Math.min(state.speakers.length - 1, toIndex));
+    if (target === from) return false;
+    const [moved] = state.speakers.splice(from, 1);
+    state.speakers.splice(target, 0, moved);
+    renderSpeakers();
+    return true;
+  }
+
+  function chipIndexAt(clientX, clientY) {
+    if (!el.speakerChips) return -1;
+    const element = document.elementFromPoint ? document.elementFromPoint(clientX, clientY) : null;
+    const chip = element && element.closest ? element.closest('.speaker-chip') : null;
+    if (!chip || !el.speakerChips.contains(chip)) return -1;
+    const chips = Array.from(el.speakerChips.querySelectorAll('.speaker-chip'));
+    const index = chips.indexOf(chip);
+    if (index < 0) return -1;
+    const rect = chip.getBoundingClientRect();
+    return clientX > rect.left + rect.width / 2 ? index + 1 : index;
+  }
+
+  function beginChipDrag(event, id) {
+    if (event.button !== undefined && event.button > 0) return;
+    const origin = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    state.dragState = { id, moved: false };
+    const onMove = moveEvent => {
+      if (!state.dragState || moveEvent.pointerId !== origin.pointerId) return;
+      const dx = Math.abs(moveEvent.clientX - origin.x);
+      const dy = Math.abs(moveEvent.clientY - origin.y);
+      if (!state.dragState.moved) {
+        if (dx < 8 && dy < 8) return;
+        state.dragState.moved = true;
+        if (el.speakerChips) el.speakerChips.classList.add('is-dragging');
+      }
+      if (moveEvent.cancelable) moveEvent.preventDefault();
+      const from = state.speakers.findIndex(speaker => speaker.id === state.dragState.id);
+      let target = chipIndexAt(moveEvent.clientX, moveEvent.clientY);
+      if (target < 0) return;
+      if (target > from) target -= 1;
+      if (target !== from) moveSpeaker(state.dragState.id, target);
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      const moved = Boolean(state.dragState && state.dragState.moved);
+      state.dragState = null;
+      if (el.speakerChips) el.speakerChips.classList.remove('is-dragging');
+      if (moved) {
+        state.suppressChipClick = true;
+        window.setTimeout(() => { state.suppressChipClick = false; }, 0);
+        renderSpeakers();
+        showToast('已调整发言人顺序。');
+      }
+    };
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   }
 
   function renameActiveSpeaker(name) {
@@ -854,14 +918,35 @@
       chip.className = 'speaker-chip';
       chip.dataset.active = String(speaker.id === state.activeSpeakerId);
       chip.setAttribute('aria-pressed', String(speaker.id === state.activeSpeakerId));
-      chip.style.setProperty('--speaker-color', speaker.color);
+      chip.dataset.color = String(speaker.color || 0);
       const dot = document.createElement('span');
       dot.className = 'speaker-dot';
       dot.setAttribute('aria-hidden', 'true');
       const label = document.createElement('span');
       label.textContent = speaker.name;
       chip.append(dot, label);
-      chip.addEventListener('click', () => setActiveSpeaker(speaker.id));
+      if (state.dragState && state.dragState.moved && state.dragState.id === speaker.id) {
+        chip.classList.add('dragging');
+      }
+      chip.addEventListener('click', () => {
+        if (state.suppressChipClick) return;
+        setActiveSpeaker(speaker.id);
+      });
+      chip.addEventListener('pointerdown', event => beginChipDrag(event, speaker.id));
+      chip.addEventListener('keydown', event => {
+        if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+        event.preventDefault();
+        const index = state.speakers.findIndex(item => item.id === speaker.id);
+        const next = event.key === 'ArrowLeft' ? index - 1 : index + 1;
+        if (moveSpeaker(speaker.id, next)) {
+          const moved = el.speakerChips.querySelectorAll('.speaker-chip')[state.speakers.findIndex(item => item.id === speaker.id)];
+          if (moved && moved.focus) moved.focus();
+        }
+      });
+      chip.setAttribute(
+        'aria-label',
+        `${speaker.name}${speaker.id === state.activeSpeakerId ? '（当前发言人）' : ''}，按住拖动或用 Alt+方向键调整顺序`,
+      );
       el.speakerChips.appendChild(chip);
     });
     if (el.addSpeaker) el.addSpeaker.disabled = state.speakers.length >= SPEAKER_LIMIT;

@@ -65,7 +65,7 @@ function app(options = {}) {
     window.testApp = { state, el, loadConfig, generateCard, updateButtons,
       handleTranscriptInput, sendViaMailClient, handleEmailSubmit, renderTranscript, sendStoredPackage, requestCapacity, finishCapacity, startRecording, stopRecording, finalizeRecording, appendFinalTranscript, setExportFormat,
       currentExport, selectionPayloads, toggleSelection, updateMailSelection, renderCard, formatRows,
-      initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker };
+      initSpeakers, addSpeaker, setActiveSpeaker, renameActiveSpeaker, appendFinalTranscript, activeSpeaker, moveSpeaker };
   })();`), context);
   const hooks = window.testApp;
   for (const key of ['transcript', 'charCount', 'sendBtn', 'cardBadge', 'cardResult',
@@ -416,13 +416,39 @@ test('speaker switching labels the transcript per speaker', () => {
   assert.match(instance.state.finalTranscript, /说话人1：那我来配合。$/);
 });
 
-test('speaker additions stop at the limit of four', () => {
+test('speaker additions stop at the limit of six', () => {
   const instance = app();
-  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {} });
+  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {}, querySelectorAll: () => [] });
   instance.el.addSpeaker = Object.assign(element(), {});
   instance.initSpeakers();
-  for (let i = 0; i < 5; i += 1) instance.addSpeaker();
-  assert.equal(instance.state.speakers.length, 4);
+  for (let i = 0; i < 8; i += 1) instance.addSpeaker();
+  assert.equal(instance.state.speakers.length, 6);
+  assert.equal(new Set(instance.state.speakers.map(speaker => speaker.color)).size, 6);
+  assert.equal(instance.state.speakers.length, 6);
+});
+
+test('speakers can be reordered without changing the active one', () => {
+  const instance = app();
+  instance.el.speakerChips = Object.assign(element(), { appendChild() {}, replaceChildren() {}, querySelectorAll: () => [] });
+  instance.el.addSpeaker = Object.assign(element(), {});
+  instance.initSpeakers();
+  instance.addSpeaker();
+  instance.addSpeaker();
+  instance.setActiveSpeaker('s2');
+  const ids = instance.state.speakers.map(speaker => speaker.id);
+  assert.equal(ids.join(','), 's1,s2,s3');
+
+  assert.equal(instance.moveSpeaker('s3', 0), true);
+  assert.equal(instance.state.speakers.map(speaker => speaker.id).join(','), 's3,s1,s2');
+  assert.equal(instance.state.activeSpeakerId, 's2');
+
+  assert.equal(instance.moveSpeaker('s2', 0), true);
+  assert.equal(instance.state.speakers.map(speaker => speaker.id).join(','), 's2,s3,s1');
+  assert.equal(instance.state.activeSpeakerId, 's2');
+  const colors = instance.state.speakers.map(speaker => `${speaker.id}:${speaker.color}`).join(',');
+  assert.equal(instance.moveSpeaker(instance.state.speakers[0].id, 2), true);
+  assert.equal(instance.state.speakers.map(speaker => `${speaker.id}:${speaker.color}`).sort().join(','), colors.split(',').sort().join(','));
+  assert.equal(instance.moveSpeaker('missing', 0), false);
 });
 
 test('card rendering handles markdown, Anki and Zettelkasten shapes', () => {

@@ -218,7 +218,10 @@ function createApp(options = {}) {
       const result = await generateCard({
         format: ['markdown', 'anki', 'zettel'].includes(req.body && req.body.format) ? req.body.format : 'markdown',
         speakers: Array.isArray(req.body && req.body.speakers)
-          ? req.body.speakers.filter(name => typeof name === 'string' && name.trim()).slice(0, 6)
+          ? req.body.speakers
+              .filter(name => typeof name === 'string' && name.trim())
+              .slice(0, 6)
+              .map(name => name.trim().slice(0, 12))
           : [],
         transcript,
         recordedAt,
