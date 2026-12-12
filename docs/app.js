@@ -2,7 +2,7 @@
 'use strict';
 
 (() => {
-  const MAX_RECORDING_SECONDS = 60 * 60;
+  const MAX_RECORDING_SECONDS = 4 * 60 * 60;
   const Records = window.VoiceRecordStore;
   const MAX_TRANSCRIPT_CHARS = 30000;
   const FINALIZE_DELAY_MS = 900;
@@ -19,7 +19,7 @@
   const FORMAT_KEY = 'voice-knowledge-card:format';
   const FORMATS = ['markdown', 'anki', 'zettel'];
 
-  const SCREENS = ['home', 'record', 'card', 'mail', 'storage'];
+  const SCREENS = ['home', 'record', 'minutes', 'card', 'mail', 'storage'];
 
   function setScreen(name, options = {}) {
     if (!SCREENS.includes(name)) return;
@@ -39,6 +39,11 @@
     }
     if (options.scroll !== false) {
       window.scrollTo({ top: 0, behavior: options.focus ? 'auto' : 'smooth' });
+    }
+    if (name === 'minutes') {
+      renderMinutesSources();
+      renderMinutesHistory();
+      renderMinutesPreview(state.minutesRecord);
     }
   }
 
@@ -151,8 +156,13 @@
     phase: 'idle',
     store: null,
     cardStore: null,
+    minutesStore: null,
     selectedCards: new Set(),
     selectedDocs: new Set(),
+    selectedMinutesSources: new Set(),
+    minutesBusy: false,
+    activeMinutesId: null,
+    minutesRecord: null,
     activeId: null,
     documentName: '',
     segments: null,
@@ -279,6 +289,11 @@
       'library-list', 'library-count', 'storage-feedback', 'new-document', 'save-document',
       'clear-library', 'resolve-capacity', 'capacity-dialog', 'capacity-email', 'capacity-error',
       'capacity-send', 'capacity-discard', 'capacity-cancel',
+      'minutes-count', 'minutes-source-list', 'minutes-source-hint', 'minutes-source-count',
+      'minutes-source-all', 'generate-minutes', 'minutes-feedback', 'minutes-preview',
+      'minutes-preview-eyebrow', 'minutes-preview-title', 'minutes-preview-engine',
+      'minutes-preview-body', 'minutes-copy', 'minutes-download', 'minutes-mail',
+      'minutes-list', 'minutes-list-count',
     ];
     for (const id of ids) {
       el[toCamel(id)] = document.getElementById(id);
@@ -1514,7 +1529,7 @@
       if (elapsed >= MAX_RECORDING_SECONDS) {
         stopRecording({
           auto: true,
-          reason: '已达到 1 小时录制上限，已自动结束，分段文档已保存。',
+          reason: '已达到 4 小时录制上限，已自动结束，分段文档已保存。',
         });
       }
     }, 250);
@@ -1534,6 +1549,10 @@
   function formatDuration(totalSeconds) {
     const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     const minutes = Math.floor(seconds / 60);
+    if (seconds >= 3600) {
+      const hours = Math.floor(minutes / 60);
+      return `${hours}:${String(minutes % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    }
     return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
   }
 
@@ -3041,6 +3060,481 @@
     updateButtons();
   }
 
+  // ---- 会议纪要 ----
+  const MINUTES_MAX_INPUT = 200000;
+  const MINUTES_API_TIMEOUT_MS = 180000;
+
+  function formatDateTimeLabel(iso, zone) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    try {
+      return new Intl.DateTimeFormat('zh-CN', {
+        timeZone: zone || getTimeZone(),
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false,
+      }).format(date).replace(/\//g, '-');
+    } catch {
+      return date.toISOString().slice(0, 16).replace('T', ' ');
+    }
+  }
+
+  function minutesSources() {
+    const list = [];
+    const current = el.transcript ? el.transcript.value.trim() : '';
+    if (current) {
+      list.push({
+        id: '__current__',
+        name: '当前转写',
+        transcript: current,
+        recordedAt: state.recordedAt || new Date().toISOString(),
+        durationSeconds: state.durationSeconds || 0,
+        isCurrent: true,
+      });
+    }
+    const docs = state.store ? state.store.list() : [];
+    const sorted = docs.slice().sort((a, b) => new Date(a.recordedAt || 0) - new Date(b.recordedAt || 0));
+    return list.concat(sorted);
+  }
+
+  function renderMinutesSources() {
+    if (!el.minutesSourceList) return;
+    const sources = minutesSources();
+    const known = new Set(sources.map(item => item.id));
+    for (const id of Array.from(state.selectedMinutesSources)) {
+      if (!known.has(id)) state.selectedMinutesSources.delete(id);
+    }
+    el.minutesSourceList.replaceChildren();
+    if (!sources.length) {
+      const item = document.createElement('li');
+      item.className = 'field-help';
+      item.textContent = '还没有可整理的转写。先在「录音」页录制，或粘贴文字后生成文档。';
+      el.minutesSourceList.appendChild(item);
+      updateMinutesButtons();
+      return;
+    }
+    sources.forEach(source => {
+      const item = document.createElement('li');
+      item.className = 'library-entry';
+      const pick = document.createElement('input');
+      pick.type = 'checkbox';
+      pick.className = 'select-box';
+      pick.checked = state.selectedMinutesSources.has(source.id);
+      pick.setAttribute('aria-label', `选择转写 ${source.name}`);
+      pick.addEventListener('change', () => {
+        if (pick.checked) state.selectedMinutesSources.add(source.id);
+        else state.selectedMinutesSources.delete(source.id);
+        updateMinutesButtons();
+      });
+      const title = document.createElement('h3');
+      title.textContent = source.isCurrent ? `当前转写（${source.transcript.length.toLocaleString('zh-CN')} 字）` : displayDocumentName(source.name);
+      const meta = document.createElement('p');
+      const when = formatDateTimeLabel(source.recordedAt, getTimeZone());
+      meta.textContent = [
+        `${source.transcript.length.toLocaleString('zh-CN')} 字`,
+        source.durationSeconds ? formatDuration(source.durationSeconds) : '',
+        when,
+      ].filter(Boolean).join(' · ');
+      item.append(pick, title, meta);
+      el.minutesSourceList.appendChild(item);
+    });
+    updateMinutesButtons();
+  }
+
+  function selectedMinutesBundle() {
+    const chosen = minutesSources().filter(source => state.selectedMinutesSources.has(source.id));
+    if (!chosen.length) return null;
+    const transcript = chosen.map(source => source.transcript.trim()).filter(Boolean).join('\n\n');
+    const speakers = new Set();
+    for (const match of transcript.matchAll(/^([^：:\n]{1,12})[：:]/gm)) {
+      const name = match[1].trim();
+      if (name) speakers.add(name);
+    }
+    return {
+      transcript,
+      sources: chosen,
+      recordedAt: chosen[0].recordedAt || new Date().toISOString(),
+      durationSeconds: chosen.reduce((sum, source) => sum + (Number(source.durationSeconds) || 0), 0),
+      speakers: Array.from(speakers).slice(0, 8),
+    };
+  }
+
+  function updateMinutesButtons() {
+    if (!el.generateMinutes) return;
+    const bundle = selectedMinutesBundle();
+    const busy = state.minutesBusy || libraryBusy();
+    el.generateMinutes.disabled = busy || !bundle || !bundle.transcript.trim();
+    if (el.minutesSourceAll) {
+      const sources = minutesSources();
+      const all = sources.length > 0 && sources.every(source => state.selectedMinutesSources.has(source.id));
+      el.minutesSourceAll.setAttribute('aria-pressed', all ? 'true' : 'false');
+      el.minutesSourceAll.disabled = busy || sources.length === 0;
+      el.minutesSourceAll.textContent = all ? '取消全选' : '全选';
+    }
+    if (el.minutesSourceCount) {
+      const count = bundle ? bundle.sources.length : 0;
+      const chars = bundle ? bundle.transcript.length : 0;
+      el.minutesSourceCount.textContent = `已选 ${count} 份 · ${chars.toLocaleString('zh-CN')} 字`;
+    }
+    if (el.minutesCopy) el.minutesCopy.disabled = !state.minutesRecord;
+    if (el.minutesDownload) el.minutesDownload.disabled = !state.minutesRecord;
+    if (el.minutesMail) el.minutesMail.disabled = !state.minutesRecord;
+  }
+
+  function minutesFeedback(message, options = {}) {
+    if (!el.minutesFeedback) return;
+    el.minutesFeedback.textContent = message || '';
+    el.minutesFeedback.classList.toggle('is-error', Boolean(options.error));
+  }
+
+  function minutesEngineLabel(engine) {
+    return engine === 'ai' ? 'AI 提炼' : '本地提炼';
+  }
+
+  function renderMinutesBody(minutes) {
+    const body = el.minutesPreviewBody;
+    body.replaceChildren();
+    if (!minutes) return;
+    if (minutes.overview) {
+      const heading = document.createElement('h4');
+      heading.textContent = '一句话结论';
+      const paragraph = document.createElement('p');
+      paragraph.textContent = minutes.overview;
+      body.append(heading, paragraph);
+    }
+    if ((minutes.topics || []).length) {
+      const heading = document.createElement('h4');
+      heading.textContent = '分议题要点';
+      body.appendChild(heading);
+      minutes.topics.forEach((topic, index) => {
+        const title = document.createElement('p');
+        title.className = 'minutes-topic-title';
+        title.textContent = `${index + 1}. ${topic.heading}`;
+        const list = document.createElement('ul');
+        for (const point of topic.points || []) {
+          const item = document.createElement('li');
+          item.textContent = point;
+          list.appendChild(item);
+        }
+        body.append(title, list);
+      });
+    }
+    if ((minutes.decisions || []).length) {
+      const heading = document.createElement('h4');
+      heading.textContent = '决议';
+      const list = document.createElement('ul');
+      for (const item of minutes.decisions) {
+        const li = document.createElement('li');
+        li.textContent = item;
+        list.appendChild(li);
+      }
+      body.append(heading, list);
+    }
+    if ((minutes.todos || []).length) {
+      const heading = document.createElement('h4');
+      heading.textContent = '待办';
+      const table = document.createElement('table');
+      const head = document.createElement('tr');
+      for (const label of ['负责人', '事项', '期限']) {
+        const th = document.createElement('th');
+        th.textContent = label;
+        head.appendChild(th);
+      }
+      table.appendChild(head);
+      for (const todo of minutes.todos) {
+        const row = document.createElement('tr');
+        for (const value of [todo.owner || '待定', todo.task, todo.due || '待定']) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.appendChild(cell);
+        }
+        table.appendChild(row);
+      }
+      body.append(heading, table);
+    }
+  }
+
+  function renderMinutesPreview(record) {
+    if (!el.minutesPreview) return;
+    state.minutesRecord = record || null;
+    if (!record) {
+      el.minutesPreview.hidden = true;
+      updateMinutesButtons();
+      return;
+    }
+    el.minutesPreview.hidden = false;
+    if (el.minutesPreviewTitle) el.minutesPreviewTitle.textContent = record.title;
+    if (el.minutesPreviewEyebrow) {
+      const when = record.recordedAtLabel || formatDateTimeLabel(record.recordedAt, getTimeZone());
+      el.minutesPreviewEyebrow.textContent = `${when || '未记录时间'} · 完整转写 ${(record.transcript || '').length.toLocaleString('zh-CN')} 字`;
+    }
+    if (el.minutesPreviewEngine) el.minutesPreviewEngine.textContent = minutesEngineLabel(record.engine);
+    renderMinutesBody(record.minutes);
+    updateMinutesButtons();
+  }
+
+  function renderMinutesHistory() {
+    if (!el.minutesList) return;
+    const records = state.minutesStore ? state.minutesStore.list() : [];
+    const limit = state.minutesStore ? (Records.limitOf('minutes').max) : 5;
+    if (el.minutesCount) el.minutesCount.textContent = `${records.length} / ${limit}`;
+    if (el.minutesListCount) el.minutesListCount.textContent = `${records.length} / ${limit}`;
+    el.minutesList.replaceChildren();
+    if (!records.length) {
+      const item = document.createElement('li');
+      item.className = 'field-help';
+      item.textContent = '还没有纪要。选择上面的转写，点「生成会议纪要」。';
+      el.minutesList.appendChild(item);
+      return;
+    }
+    records.forEach(record => {
+      const item = document.createElement('li');
+      item.className = 'library-entry';
+      if (record.id === state.activeMinutesId) item.classList.add('is-current');
+      const title = document.createElement('h3');
+      title.textContent = record.title;
+      const meta = document.createElement('p');
+      meta.textContent = [
+        record.recordedAtLabel || formatDateTimeLabel(record.recordedAt, getTimeZone()),
+        `原文 ${(record.transcript || '').length.toLocaleString('zh-CN')} 字`,
+        minutesEngineLabel(record.engine),
+      ].filter(Boolean).join(' · ');
+      item.append(title, meta);
+      const actions = document.createElement('div');
+      actions.className = 'library-actions';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'button button-small';
+      open.textContent = '打开';
+      open.addEventListener('click', () => {
+        state.activeMinutesId = record.id;
+        renderMinutesPreview(record);
+        renderMinutesHistory();
+        if (el.minutesPreview) el.minutesPreview.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.className = 'text-button';
+      download.textContent = '下载 .md';
+      download.addEventListener('click', () => downloadMinutesFile(record));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'text-button';
+      remove.textContent = '删除';
+      remove.addEventListener('click', () => {
+        try {
+          state.minutesStore.remove(record.id);
+          if (state.activeMinutesId === record.id) {
+            state.activeMinutesId = null;
+            renderMinutesPreview(null);
+          }
+          renderMinutesHistory();
+          minutesFeedback('已删除这份纪要。');
+        } catch (error) {
+          minutesFeedback(`删除失败：${error.message}`, { error: true });
+        }
+      });
+      actions.append(open, download, remove);
+      item.appendChild(actions);
+      el.minutesList.appendChild(item);
+    });
+  }
+
+  function downloadMinutesFile(record) {
+    if (!record) return;
+    const name = window.VoiceMinutesLocal
+      ? window.VoiceMinutesLocal.buildMinutesFilename(record.minutes, record.recordedAt)
+      : `minutes-${record.id}.md`;
+    downloadText(record.markdown || '', name, 'text/markdown;charset=utf-8');
+  }
+
+  async function copyText(text, okMessage) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast(okMessage);
+        return true;
+      }
+    } catch {
+      // 退回输入框选择复制
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    area.remove();
+    showToast(ok ? okMessage : '复制失败，请手动选择文本复制。', { error: !ok });
+    return ok;
+  }
+
+  function minutesMeta(bundle) {
+    const zone = getTimeZone();
+    return {
+      recordedAt: bundle.recordedAt,
+      recordedAtLabel: formatDateTimeLabel(bundle.recordedAt, zone),
+      timeZone: zone,
+      durationSeconds: bundle.durationSeconds,
+      durationLabel: bundle.durationSeconds ? formatDuration(bundle.durationSeconds) : '未计时',
+      speakers: bundle.speakers,
+    };
+  }
+
+  async function generateMinutesFromSelection() {
+    if (state.minutesBusy) return;
+    const bundle = selectedMinutesBundle();
+    if (!bundle || !bundle.transcript.trim()) {
+      minutesFeedback('请先勾选要整理的转写。', { error: true });
+      return;
+    }
+    if (bundle.transcript.length > MINUTES_MAX_INPUT) {
+      minutesFeedback('内容超过 20 万字，请分批生成纪要。', { error: true });
+      return;
+    }
+    state.minutesBusy = true;
+    updateMinutesButtons();
+    minutesFeedback('正在整理纪要：长会议大约需要 1 分钟，整理期间请勿关闭页面。');
+    const meta = minutesMeta(bundle);
+    let minutes = null;
+    let engine = 'local';
+    let notice = '';
+
+    if (!state.staticMode) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), MINUTES_API_TIMEOUT_MS);
+      try {
+        const response = await fetch(apiUrl('/api/minutes'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            transcript: bundle.transcript,
+            recordedAt: meta.recordedAt,
+            recordedAtLabel: meta.recordedAtLabel,
+            timeZone: meta.timeZone,
+            durationSeconds: meta.durationSeconds,
+            durationLabel: meta.durationLabel,
+            speakers: meta.speakers,
+          }),
+          signal: controller.signal,
+        });
+        const data = await readJson(response);
+        if (response.ok && data && data.minutes) {
+          minutes = data.minutes;
+          engine = data.engine === 'ai' ? 'ai' : 'local';
+          if (engine === 'local') notice = 'AI 整理暂时不可用，已用本地规则整理，原文附录完整保留。';
+        }
+      } catch {
+        minutes = null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+
+    if (!minutes) {
+      if (!window.VoiceMinutesLocal) {
+        state.minutesBusy = false;
+        updateMinutesButtons();
+        minutesFeedback('纪要组件加载失败，请刷新页面后重试。', { error: true });
+        return;
+      }
+      minutes = window.VoiceMinutesLocal.buildLocalMinutes({ transcript: bundle.transcript, speakers: meta.speakers });
+      engine = 'local';
+      if (!notice) {
+        notice = state.staticMode
+          ? '已在浏览器本地整理纪要，转写不会上传。'
+          : '服务端整理不可用，已用本地规则整理，原文附录完整保留。';
+      }
+    }
+
+    const markdown = window.VoiceMinutesLocal.buildMinutesMarkdown({
+      minutes, transcript: bundle.transcript, meta, engine,
+    });
+    const record = {
+      id: recordId(),
+      title: minutes.title || '会议纪要',
+      markdown,
+      transcript: bundle.transcript,
+      minutes,
+      engine,
+      createdAt: new Date().toISOString(),
+      recordedAt: meta.recordedAt,
+      recordedAtLabel: meta.recordedAtLabel,
+      durationSeconds: meta.durationSeconds,
+      speakers: meta.speakers,
+      sources: bundle.sources.map(source => source.name),
+    };
+
+    let stored = false;
+    try {
+      stored = state.minutesStore ? state.minutesStore.put(record) : false;
+    } catch (error) {
+      state.minutesBusy = false;
+      updateMinutesButtons();
+      minutesFeedback(`纪要已生成，但保存失败：${error.message}`, { error: true });
+      renderMinutesPreview(record);
+      return;
+    }
+
+    state.minutesBusy = false;
+    state.activeMinutesId = record.id;
+    renderMinutesPreview(record);
+    renderMinutesHistory();
+    updateMinutesButtons();
+    minutesFeedback(
+      stored
+        ? (notice || `纪要已生成：${minutes.topics.length} 个议题、${minutes.todos.length} 项待办，完整转写已附在末尾。`)
+        : '纪要已生成，但「我的纪要」已满 5 份，请先删除一份再保存。',
+      { error: !stored },
+    );
+    if (stored) showToast('会议纪要已生成，完整转写已附在文末。');
+    if (el.minutesPreview) el.minutesPreview.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  function initMinutes() {
+    if (!Records) return;
+    try {
+      state.minutesStore = Records.createStore(window.localStorage, 'minutes');
+      state.minutesStore.load();
+    } catch (error) {
+      state.minutesStore = null;
+      minutesFeedback(`纪要存储不可用：${error.message}`, { error: true });
+    }
+    renderMinutesSources();
+    renderMinutesHistory();
+    renderMinutesPreview(null);
+  }
+
+  function bindMinutesEvents() {
+    if (el.generateMinutes) el.generateMinutes.addEventListener('click', generateMinutesFromSelection);
+    if (el.minutesSourceAll) {
+      el.minutesSourceAll.addEventListener('click', () => {
+        const sources = minutesSources();
+        const all = sources.length > 0 && sources.every(source => state.selectedMinutesSources.has(source.id));
+        state.selectedMinutesSources = new Set(all ? [] : sources.map(source => source.id));
+        renderMinutesSources();
+      });
+    }
+    if (el.minutesCopy) {
+      el.minutesCopy.addEventListener('click', () => {
+        if (state.minutesRecord) copyText(state.minutesRecord.markdown || '', '纪要已复制，粘贴到任意笔记即可。');
+      });
+    }
+    if (el.minutesDownload) {
+      el.minutesDownload.addEventListener('click', () => downloadMinutesFile(state.minutesRecord));
+    }
+    if (el.minutesMail) {
+      el.minutesMail.addEventListener('click', () => {
+        const record = state.minutesRecord;
+        if (!record) return;
+        const body = [record.title, '', record.minutes && record.minutes.overview ? record.minutes.overview : '', '', '完整纪要与转写请使用「下载 .md」取得的文件。'].join('\n');
+        window.location.href = `mailto:?subject=${encodeURIComponent(`会议纪要：${record.title}`)}&body=${encodeURIComponent(body)}`;
+      });
+    }
+  }
+
   function initLibrary() {
     if (!Records) return;
     try {
@@ -3367,8 +3861,10 @@
     initSpeakers();
     setRecordingMode('fast');
     initLibrary();
+    initMinutes();
     initWaveform();
     bindEvents();
+    bindMinutesEvents();
     updateCharCount();
     detectCapabilities();
     setPhase('idle');

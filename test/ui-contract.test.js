@@ -127,7 +127,8 @@ test('the browser script parses as JavaScript', () => {
 
 test('the privacy and compatibility limitations are stated on the page', () => {
   assert.match(html, /不会后台录音/);
-  assert.match(html, /本机保存，最多十条/);
+  assert.match(html, /本机保存，随时清理/);
+  assert.match(html, /纪要 5 份/);
   assert.match(html, /音频不由本站保存/);
   assert.match(html, /环境噪音/);
   assert.match(html, /Chrome \/ Edge \/ Safari/);
@@ -135,11 +136,11 @@ test('the privacy and compatibility limitations are stated on the page', () => {
   assert.match(html, /AI 与邮件/);
 });
 
-test('the app shell exposes five menu tabs bound to five screens', () => {
+test('the app shell exposes six menu tabs bound to six screens', () => {
   assert.match(html, /role="tablist"/);
   const tabs = Array.from(html.matchAll(/<button[^>]*class="app-tab[^"]*"[^>]*>/g), (m) => m[0]);
-  assert.equal(tabs.length, 5, '应有首页、录音、卡片、邮件、存储五个菜单项');
-  const screens = ['home', 'record', 'card', 'mail', 'storage'];
+  assert.equal(tabs.length, 6, '应有首页、录音、纪要、卡片、邮件、存储六个菜单项');
+  const screens = ['home', 'record', 'minutes', 'card', 'mail', 'storage'];
   for (const name of screens) {
     const tab = tabs.find((tag) => tag.includes(`data-screen="${name}"`));
     assert.ok(tab, `缺少 ${name} 菜单`);

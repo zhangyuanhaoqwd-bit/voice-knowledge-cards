@@ -247,7 +247,7 @@ test('Worker sends ten summary cards as one ZIP email without original transcrip
   const bytes = Buffer.from(payload.attachments[0].content, 'base64'); assert.equal(bytes.readUInt32LE(0), 0x04034b50);
   assert.doesNotMatch(bytes.toString('utf8'), /PRIVATE-RAW-TEXT/); assert.doesNotMatch(payload.text, /PRIVATE-RAW-TEXT/);
   const config = await (await worker.fetch(request('/api/config'), smtpEnv())).json();
-  assert.equal(config.cardPackageVersion, 1); assert.equal(config.maxRecordingSeconds, 3600);
+  assert.equal(config.cardPackageVersion, 1); assert.equal(config.maxRecordingSeconds, 14400);
 });
 
 test('Worker sends selected transcripts as a document ZIP and rejects blank documents', async () => {

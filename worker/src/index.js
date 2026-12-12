@@ -12,6 +12,7 @@
 
 import packages from '../../lib/card-package.cjs';
 import ai from '../../lib/ai.js';
+import minutesLib from '../../lib/minutes.js';
 const { validateCards, validateDocuments, buildPackage, buildDocumentPackage, isValidFormat, normalizeFormat } = packages;
 const MAX_TRANSCRIPT_CHARS = 30000;
 const MAX_POINTS = 6;
@@ -696,6 +697,58 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
       return json({ ok: true, engine: 'ai', skill: status.skill, model: status.model, format: cardFormat, card: result.card }, 200, env);
     }
 
+    if (request.method === 'POST' && url.pathname === '/api/minutes') {
+      if (isCardRateLimited(request)) {
+        return fail(env, 429, 'RATE_LIMITED', '纪要生成太频繁，请稍后再试。');
+      }
+      let body = null;
+      try {
+        const text = await request.text();
+        if (text.length > 240000) return fail(env, 413, 'TOO_LARGE', '转写内容过长。');
+        body = JSON.parse(text);
+      } catch {
+        return fail(env, 400, 'INVALID_JSON', '请求格式不正确。');
+      }
+      const transcript = typeof body.transcript === 'string' ? body.transcript : '';
+      if (transcript.trim().length < 8) {
+        return fail(env, 422, 'INVALID_TRANSCRIPT', '转写内容太短，无法整理纪要。');
+      }
+      const speakers = Array.isArray(body.speakers)
+        ? body.speakers.filter(name => typeof name === 'string' && name.trim()).slice(0, 8).map(name => name.trim().slice(0, 12))
+        : [];
+      let result = null;
+      try {
+        result = await minutesLib.generateMinutes({
+          transcript,
+          recordedAt: body.recordedAt,
+          recordedAtLabel: typeof body.recordedAtLabel === 'string' ? body.recordedAtLabel.slice(0, 60) : '',
+          timeZone: body.timeZone,
+          durationSeconds: Number(body.durationSeconds) || 0,
+          durationLabel: typeof body.durationLabel === 'string' ? body.durationLabel.slice(0, 40) : '',
+          speakers,
+          env,
+          timeoutMs: 40000,
+        });
+      } catch {
+        result = null;
+      }
+      if (!result || !result.minutes) {
+        return fail(env, 502, 'MINUTES_FAILED', '纪要整理失败，请稍后重试。你的转写仍保留在浏览器中。');
+      }
+      return json(
+        {
+          ok: true,
+          engine: result.engine,
+          aiConfigured: Boolean(result.aiConfigured),
+          skill: result.skill,
+          model: result.engine === 'ai' ? result.model || null : null,
+          minutes: result.minutes,
+        },
+        200,
+        env,
+      );
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/config') {
       const configured = mailConfigured(env);
       return json(
@@ -708,7 +761,7 @@ export function createWorker({ loadMailer = () => import('worker-mailer') } = {}
           aiModel: ai.getAiStatus(env).model,
           aiSkill: ai.getAiStatus(env).skill,
           localCardOnly: !ai.getAiStatus(env).configured,
-          maxRecordingSeconds: 3600,
+          maxRecordingSeconds: 14400,
           segmentSeconds: 900,
           maxStoredRecords: 20,
           cardPackageVersion: 1,

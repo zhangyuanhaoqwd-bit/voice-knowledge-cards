@@ -14,6 +14,7 @@ const {
   validateCardForEmail,
 } = require('./lib/card');
 const { generateCard: defaultGenerateCard, getAiStatus } = require('./lib/ai');
+const { generateMinutes } = require('./lib/minutes');
 const {
   MailNotConfiguredError,
   MailSendError,
@@ -254,6 +255,44 @@ function createApp(options = {}) {
         'CARD_FAILED',
         '卡片生成失败，请稍后重试。你的转写仍保留在浏览器中。',
       );
+    }
+  });
+
+  app.post('/api/minutes', sameOrigin, cardLimiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const body = req.body || {};
+      const transcript = normalizeTranscript(body.transcript);
+      if (!transcript) {
+        return friendlyError(res, 422, 'EMPTY_TRANSCRIPT', '没有可整理的转写内容。');
+      }
+      const speakers = Array.isArray(body.speakers)
+        ? body.speakers.filter(name => typeof name === 'string' && name.trim()).slice(0, 8).map(name => name.trim().slice(0, 12))
+        : [];
+      const result = await generateMinutes({
+        transcript,
+        recordedAt: normalizeRecordedAt(body.recordedAt),
+        recordedAtLabel: typeof body.recordedAtLabel === 'string' ? body.recordedAtLabel.slice(0, 60) : '',
+        timeZone: normalizeTimeZone(body.timeZone),
+        durationSeconds: Math.min(86400, Math.max(0, Math.round(Number(body.durationSeconds) || 0))),
+        durationLabel: typeof body.durationLabel === 'string' ? body.durationLabel.slice(0, 40) : '',
+        speakers,
+        env,
+      });
+      if (!result || !result.minutes) {
+        return friendlyError(res, 502, 'MINUTES_FAILED', '纪要整理失败，请稍后重试。你的转写仍保留在浏览器中。');
+      }
+      return res.json({
+        ok: true,
+        engine: result.engine,
+        aiConfigured: Boolean(result.aiConfigured),
+        skill: result.skill,
+        model: result.engine === 'ai' ? result.model || null : null,
+        minutes: result.minutes,
+      });
+    } catch (error) {
+      console.error('[api/minutes]', error.name || 'Error');
+      return friendlyError(res, 500, 'MINUTES_FAILED', '纪要整理失败，请稍后重试。你的转写仍保留在浏览器中。');
     }
   });
 

@@ -20,8 +20,8 @@
 
 ## 功能
 
-- **开始 / 结束录制**：只在用户点击后申请麦克风；最长 1 小时，每 15 分钟自动拆分转写文档并添加序号；页面切到后台、关闭标签页或达到 1 小时会结束。
-- **文档与卡片分开存储**：转写文档与知识卡片各存 **10** 条，刷新可恢复；存满后新建前询问发送后清空或直接清空，也可取消保留。
+- **开始 / 结束录制**：只在用户点击后申请麦克风；最长 4 小时，每 15 分钟自动拆分转写文档并添加序号；页面切到后台、关闭标签页或达到 4 小时会结束。
+- **文档、卡片、纪要分开存储**：转写文档 **20** 份、知识卡片 **10** 张、会议纪要 **5** 份，刷新可恢复；存满后新建前询问发送后清空或直接清空，也可取消保留。
 - **知识卡片打包**：每封最多 5 张卡片（ZIP 附件），超过 5 张时按 5 张/封分批发送，全部成功后才清空；仅含标题、摘要、标签与时间，不含原始转写。
 - **勾选发送**：「卡片」和「文档」菜单的存储区上方有发送操作条：勾选一条即单发、多条即批量，点「发送邮件」直接跳到邮件页并定位邮箱输入框；按卡片格式分组打包，每封最多 10 条，转写文档每份一个 Markdown 文件、多份打 ZIP。
 - **浏览器实时转写**：优先使用 Web Speech API（`SpeechRecognition` / `webkitSpeechRecognition`）。
@@ -32,6 +32,7 @@
 - **邮件发送**：服务端模式支持 Resend HTTP API 或 SMTP；按勾选内容发送，多张卡片打包为 ZIP（每张一个文件），转写文档同样打包发送。静态模式只准备卡片摘要草稿。
 - **卡片质量（大模型提炼）**：配置 `AI_API_KEY` 后由模型按 `skills/knowledge-card/SKILL.md`（`knowledge-card@1`）产出卡片，再经 `lib/card-validator.js` 校验：每条要点必须附带原文逐字证据（evidence 不出现就丢弃）、禁止「本文介绍了」这类元话语、要点 12–50 字、3–6 条、标签 3–5 个；不合格自动重试一次，仍失败降级本地抽取。长文本先分段抽取候选要点再合并归纳，不会只处理开头。
 - **长会议处理**：会议模式每片音频 20 分钟、每 20 分钟自动存一条文档；相邻段重叠 12 秒，用重叠区文本把说话人编号映射到全场统一编号（同一文档内天然一致）。
+- **会议纪要（不丢信息的提炼）**：独立的「纪要」菜单把一份或多份转写按时间顺序合并，产出 **一句话结论 + 分议题要点 + 决议 + 待办（负责人/期限）+ 完整转写附录**。提炼按 `skills/meeting-minutes/SKILL.md`（`meeting-minutes@1`）产出，长会议先把本地抽取的候选点压缩再交给模型（5 万字约 3 秒），模型不可用时退回本地规则；**完整转写由程序原样追加，永远不删减**，可下载 `.md` 或复制。
 - **两种录音模式**：录音页用分段控件切换，会议模式带「推荐」标记。快速模式用浏览器识别、不上传音频；会议模式把录音片段上传到阿里云百炼（paraformer-v2）识别，口音/方言更准，并用 `diarization_enabled` 自动区分说话人，识别完成即删除音频。
 - **多人对话**：录音页可在「发言人」之间一键切换（最多 6 位，可改名为真实姓名，按住可拖动或用 `Alt` + 方向键排序），转写自动按「姓名：」分段；会议模式还会按音频自动区分说话人。卡片会保留归属（谁提出、谁负责、谁有异议）。快速模式靠人工点选，不依赖音频。
 - **卡片质量（本地兜底）**：无模型或调用失败时，本地抽取会去掉口水词、重复从句与过短残句，要点限制在 80 字内，标签按主题合并。
@@ -67,7 +68,7 @@
 - 音频不会发送到本应用后端。
 - 转写文本只在用户结束录制后（自动）生成卡片时发送到本应用后端；若配置了 AI，后端再转发给所配置的模型服务。
 - 邮件内容只在用户点击发送时提交给本应用后端，并由配置的邮件服务投递。
-- 浏览器使用 `localStorage` 分别保存最多 10 条转写文档与 10 张知识卡片（不存音频），仅当前设备及当前站点可见；清除浏览器数据会删除。存储失败或多标签页内容冲突时停止覆盖并提示。
+- 浏览器使用 `localStorage` 分别保存最多 20 份转写文档、10 张知识卡片与 5 份会议纪要（不存音频），仅当前设备及当前站点可见；清除浏览器数据会删除。存储失败或多标签页内容冲突时停止覆盖并提示。
 - **GitHub Pages 静态模式**不发送转写、不调用后端，卡片在浏览器用 `public/local-card.js` 本地生成。
 - 页面设置 `noindex, nofollow` 并禁用 robots 抓取，避免公开链接被搜索引擎收录；链接仍可被任何拿到网址的人访问。
 
@@ -85,10 +86,14 @@ voice-knowledge-cards/
 │  ├─ card.js             # 卡片归一化、Markdown、邮件 HTML
 │  ├─ ai.js               # OpenAI 兼容 AI 调用与本地降级
 │  └─ email.js            # Resend / SMTP、邮箱校验
-├─ api/                   # Vercel Serverless 入口（card/config/send-email/health）
+├─ api/                   # Vercel Serverless 入口（card/minutes/config/send-email/health）
 ├─ worker/                # Cloudflare Worker + worker-mailer SMTP / Resend 邮件 API
 ├─ docs/                  # GitHub Pages 静态构建产物（已上线）
 ├─ public/local-card.js   # 无后端时的浏览器本地卡片/摘要生成器
+├─ public/local-minutes.js # 会议纪要本地提炼与完整附录 Markdown 生成
+├─ lib/minutes.js         # 纪要生成（模型 + 本地兜底，长会议先压缩候选点）
+├─ lib/minutes-validator.js # 纪要结构校验
+├─ skills/meeting-minutes/ # meeting-minutes@1 规范与提示词
 ├─ test/                  # Node 内置测试
 ├─ tools/capture.js       # 可选的 Chrome DevTools 视觉/交互验证脚本
 ├─ tools/static-check.js  # GitHub Pages 静态模式浏览器验证
@@ -200,9 +205,9 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
   "mailProvider": "resend",
   "aiConfigured": true,
   "aiModel": "deepseek-chat",
-  "maxRecordingSeconds": 3600,
+  "maxRecordingSeconds": 14400,
   "segmentSeconds": 900,
-  "maxStoredRecords": 5,
+  "maxStoredRecords": 20,
   "cardPackageVersion": 1
 }
 ```
@@ -220,6 +225,22 @@ Gmail 需要开启两步验证并生成“应用专用密码”，不要填写�
 ```
 
 返回 `card` 与标准 Markdown 字符串，并标注 `engine: "ai" | "local"`。
+
+### `POST /api/minutes`
+
+把一段（可合并多份文档的）会议转写整理成纪要结构，完整转写由前端拼进 Markdown 附录：
+
+```json
+{
+  "transcript": "说话人1：……\n说话人2：……",
+  "recordedAt": "2026-12-12T09:00:00.000Z",
+  "timeZone": "Asia/Shanghai",
+  "durationSeconds": 3600,
+  "speakers": ["说话人1", "说话人2"]
+}
+```
+
+返回 `minutes: { title, overview, topics[], decisions[], todos[] }` 与 `engine`。单次请求最多约 20 万字；转写超过模型单次上下文时，先把本地抽取的候选点压缩再交给模型归纳（5 万字实测约 3 秒）。未配置模型或调用失败时返回本地规则结果，不报错。
 
 ### `POST /api/send-email`
 

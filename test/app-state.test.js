@@ -229,7 +229,7 @@ test('overflow dialog cancellation resolves without deleting records', async () 
   assert.equal(await answer, false); assert.equal(open, false); assert.equal(store.list().length, 5);
 });
 
-test('real application timer records one hour as four stored numbered cards and stops microphone', async () => {
+test('real application timer records four hours as sixteen stored numbered cards and stops microphone', async () => {
   const Records = require('../public/record-store');
   let now = Date.UTC(2026, 11, 9, 8), stopped = false;
   class ClockDate extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
@@ -243,15 +243,19 @@ test('real application timer records one hour as four stored numbered cards and 
   instance.state.canRecord = true; instance.el.storageFeedback = element();
   await instance.startRecording(); assert.equal(instance.state.isRecording, true);
   const tick = [...instance.intervals.values()][0];
-  for (let part = 1; part <= 4; part++) {
+  for (let part = 1; part <= 16; part++) {
     now += 1000; instance.appendFinalTranscript(`第${part}段内容。`);
     now += 899000; tick();
   }
   assert.equal(instance.state.isRecording, false); assert.equal(stopped, true);
   instance.finalizeRecording();
-  const records = instance.state.store.list(); assert.equal(records.length, 4);
-  records.forEach((record, i) => { assert.match(record.name, new RegExp(` - 0${i + 1}$`)); assert.equal(record.durationSeconds, 900); assert.equal(record.transcript, `第${i + 1}段内容。`); });
-  assert.equal(instance.state.card.transcript, '第4段内容。'); assert.equal(instance.state.pendingRecord, null);
+  const records = instance.state.store.list(); assert.equal(records.length, 16);
+  records.forEach((record, i) => {
+    assert.match(record.name, new RegExp(` - ${String(i + 1).padStart(2, '0')}$`));
+    assert.equal(record.durationSeconds, 900);
+    assert.equal(record.transcript, `第${i + 1}段内容。`);
+  });
+  assert.equal(instance.state.card.transcript, '第16段内容。'); assert.equal(instance.state.pendingRecord, null);
 });
 
 test('a failed capability check retries automatically and recovers mail sending', async () => {
